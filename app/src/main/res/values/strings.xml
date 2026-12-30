@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Alarmakit</string>
+
+    <!-- Navegación -->
+    <string name="nav_alarms">Alarmas</string>
+    <string name="nav_calibration">Calibración</string>
+    <string name="nav_sound_lab">Laboratorio</string>
+
+    <!-- Inicio / Alarmas -->
+    <string name="home_subtitle">Despertar adaptado a tu audición</string>
+    <string name="next_alarm_label">Próxima alarma</string>
+    <string name="no_active_alarms">Sin alarmas activas</string>
+    <string name="active_profile_label">Perfil auditivo activo</string>
+    <string name="btn_new_alarm">Nueva alarma</string>
+    <string name="btn_test_alarm">Probar alarma</string>
+    <string name="btn_edit_alarm">Editar</string>
+    <string name="btn_delete_alarm">Eliminar</string>
+    <string name="empty_alarms_title">Aún no tienes alarmas</string>
+    <string name="empty_alarms_subtitle">Crea tu primera alarma calibrada a las frecuencias que sí percibes y combínala con vibración intensa.</string>
+    <string name="notification_permission_banner">Activa las notificaciones para asegurar que la alarma se muestre sobre la pantalla bloqueada.</string>
+    <string name="exact_alarm_permission_banner">Permite alarmas exactas en ajustes del sistema para despertar a la hora precisa.</string>
+    <string name="btn_grant_permission">Permitir</string>
+
+    <!-- Editor de alarma -->
+    <string name="editor_title_new">Nueva alarma</string>
+    <string name="editor_title_edit">Editar alarma</string>
+    <string name="editor_label_hint">Etiqueta (ej. Despertar, Medicación)</string>
+    <string name="editor_days_title">Repetir los días</string>
+    <string name="editor_profile_title">Perfil de frecuencia (Hz)</string>
+    <string name="editor_vibration_title">Patrón de vibración rítmica</string>
+    <string name="editor_vibration_interval_title">Pausa entre ráfagas de vibración</string>
+    <string name="editor_sensory_options_title">Refuerzos sensoriales</string>
+    <string name="editor_audio_enabled">Sonido en frecuencia calibrada</string>
+    <string name="editor_vibration_enabled">Vibración rítmica intensa</string>
+    <string name="editor_gradual_ramp">Subida gradual de volumen (15 s)</string>
+    <string name="editor_screen_flash">Parpadeo de pantalla a brillo máximo</string>
+    <string name="editor_camera_torch">Destellos con flash LED trasero</string>
+    <string name="editor_controls_title">Controles al despertar</string>
+    <string name="editor_hold_seconds">Mantener para apagar</string>
+    <string name="editor_snooze_minutes">Posponer alarma</string>
+    <string name="btn_save_alarm">Guardar alarma</string>
+    <string name="btn_cancel">Cancelar</string>
+
+    <!-- Prueba guiada de audición -->
+    <string name="calibration_title">Prueba auditiva guiada</string>
+    <string name="calibration_intro_title">Descubre qué frecuencias escuchas mejor</string>
+    <string name="calibration_intro_body">Escucharás tonos controlados desde graves profundos (125 Hz) hasta agudos (6000 Hz). Sube el volumen a un nivel cómodo y marca cómo percibes cada uno.</string>
+    <string name="btn_start_calibration">Iniciar prueba guiada</string>
+    <string name="btn_restart_calibration">Repetir prueba</string>
+    <string name="btn_play_tone">Escuchar tono</string>
+    <string name="btn_stop_tone">Detener tono</string>
+    <string name="rating_not_heard">No lo oigo</string>
+    <string name="rating_faint">Lo oigo poco</string>
+    <string name="rating_clear">Lo oigo claro</string>
+    <string name="calibration_result_title">Tu Mapa Auditivo Personal</string>
+    <string name="calibration_recommended_hz">Frecuencia óptima sugerida</string>
+    <string name="calibration_deaf_mode_note">No detectamos tonos claros en esta prueba. Hemos optimizado un perfil enfocado en graves de resonancia táctil, vibración rítmica intensa y alerta visual.</string>
+    <string name="btn_save_profile">Guardar como perfil activo</string>
+
+    <!-- Laboratorio de frecuencias -->
+    <string name="lab_title">Laboratorio Hz y Vibración</string>
+    <string name="lab_subtitle">Ajusta la frecuencia exacta y pruébala en vivo</string>
+    <string name="lab_frequency_label">Frecuencia principal</string>
+    <string name="lab_secondary_frequency_label">Frecuencia de barrido</string>
+    <string name="lab_waveform_label">Tipo de onda acústica</string>
+    <string name="lab_pulse_speed_label">Ritmo del pulso sonoro</string>
+    <string name="lab_vibration_test_title">Prueba de vibración rítmica</string>
+    <string name="btn_test_sound">Probar sonido en vivo</string>
+    <string name="btn_stop_sound">Detener sonido</string>
+    <string name="btn_test_vibration">Probar vibración</string>
+    <string name="btn_stop_vibration">Detener vibración</string>
+    <string name="btn_save_lab_profile">Guardar perfil personalizado</string>
+    <string name="btn_simulate_full_alarm">Simular alarma completa ahora</string>
+
+    <!-- Alarma activa -->
+    <string name="ring_hold_to_dismiss">Mantén %1$d s para apagar</string>
+    <string name="ring_holding_progress">Sigue manteniendo… %1$d s</string>
+    <string name="ring_release_hint">Mantén presionado sin soltar para apagar</string>
+    <string name="ring_snooze_button">+%1$d minutos más</string>
+    <string name="ring_simulation_badge">MODO PRUEBA EN VIVO</string>
+    <string name="notification_channel_alarm_name">Alarmas Alarmakit</string>
+    <string name="notification_channel_alarm_desc">Notificaciones de alta prioridad para alarmas sensoriales activas</string>
+    <string name="notification_alarm_ringing">Alarma activa · Toca para abrir</string>
+</resources>
