@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,23 +18,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlarmOn
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,9 +43,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -52,15 +57,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.HearingProfileEntity
 import com.example.model.AlarmMelody
+import com.example.model.DismissChallengeType
 import com.example.model.MelodyTuningMode
 import com.example.model.PulseCadence
 import com.example.model.VibrationPattern
@@ -71,17 +81,6 @@ import com.example.viewmodel.SoundLabUiState
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
-
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 
 private const val MIN_HZ = 80.0
 private const val MAX_HZ = 8000.0
@@ -111,6 +110,7 @@ fun SoundLabScreen(
     onHighPowerBoostChange: (Boolean) -> Unit,
     onGradualRampChange: (Boolean) -> Unit,
     onUseAlarmStreamChange: (Boolean) -> Unit,
+    onToggleABComparison: () -> Unit,
     onToggleSound: () -> Unit,
     onVibrationPatternChange: (VibrationPattern) -> Unit,
     onVibrationIntervalChange: (Int) -> Unit,
@@ -118,9 +118,12 @@ fun SoundLabScreen(
     onScreenFlashChange: (Boolean) -> Unit,
     onCameraTorchChange: (Boolean) -> Unit,
     onEscalateAfter30sChange: (Boolean) -> Unit,
+    onDismissChallengeChange: (DismissChallengeType) -> Unit,
     onLoadProfile: (HearingProfileEntity) -> Unit,
+    onActivateProfile: (HearingProfileEntity) -> Unit,
+    onDeleteProfile: (HearingProfileEntity) -> Unit,
     onCustomProfileNameChange: (String) -> Unit,
-    onSaveCustomProfile: () -> Unit,
+    onSaveCustomProfile: (Boolean) -> Unit,
     onSimulateFullAlarm: () -> Unit,
     onStopAll: () -> Unit,
     modifier: Modifier = Modifier
@@ -128,6 +131,9 @@ fun SoundLabScreen(
     DisposableEffect(Unit) {
         onDispose { onStopAll() }
     }
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Sonido", "Vibra y Luz", "Perfiles")
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -137,960 +143,768 @@ fun SoundLabScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Column {
-                Text(
-                    text = stringResource(R.string.lab_title),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = stringResource(R.string.lab_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Saved profiles quick-load carousel
-            if (uiState.profiles.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Cargar perfil guardado",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(uiState.profiles, key = { it.id }) { profile ->
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = if (profile.isActive) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = BorderStroke(
-                                    width = if (profile.isActive) 1.5.dp else 1.dp,
-                                    color = if (profile.isActive) {
-                                        MaterialTheme.colorScheme.secondary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .clickable { onLoadProfile(profile) }
-                                    .testTag("lab_profile_chip_${profile.id}")
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                    Text(
-                                        text = profile.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (profile.isActive) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                    Text(
-                                        text = "${profile.frequencyHz} Hz · ${profile.melody.shortName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (profile.isActive) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Studio Oscilloscope + Precision Frequency Controls
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            // 1. ALWAYS-VISIBLE LIVE MONITOR HEADER (never scrolls off screen!)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(
-                    width = if (uiState.isPlayingSound) 2.dp else 1.dp,
-                    color = if (uiState.isPlayingSound) {
+                    width = if (uiState.isPlayingSound || uiState.isTestingVibration) 1.5.dp else 1.dp,
+                    color = if (uiState.isPlayingSound || uiState.isTestingVibration) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.outlineVariant
                     }
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                shape = RoundedCornerShape(18.dp)
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.lab_frequency_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${uiState.frequencyHz} Hz",
-                                style = MaterialTheme.typography.displayMedium.copy(
-                                    fontFamily = JetBrainsMonoFontFamily
-                                ),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            uiState.isPlayingSound || uiState.isTestingVibration -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.outlineVariant
+                                        }
+                                    )
+                            )
                             Text(
-                                text = frequencyZoneTag(uiState.frequencyHz),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                text = if (uiState.isComparingStandardAudio) "1000 Hz (Normal)" else "${uiState.frequencyHz} Hz",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (uiState.isComparingStandardAudio) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
                             )
                         }
+                        Text(
+                            text = if (uiState.isComparingStandardAudio) {
+                                "Modo Antes (Estándar)"
+                            } else {
+                                "${uiState.melody.shortName} · ${uiState.effectiveMinHz}–${uiState.effectiveMaxHz} Hz"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
 
                     LiveOscilloscopeCanvas(
-                        frequencyHz = uiState.frequencyHz,
-                        waveform = uiState.waveform,
-                        isActive = uiState.isPlayingSound,
+                        frequencyHz = if (uiState.isComparingStandardAudio) 1000 else uiState.frequencyHz,
+                        waveform = if (uiState.isComparingStandardAudio) WaveformType.PURE_SINE else uiState.waveform,
+                        isActive = uiState.isPlayingSound || uiState.isTestingVibration,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(104.dp)
+                            .height(42.dp)
+                    )
+                }
+            }
+
+            // 2. CLEAN 3-SEGMENT SUB-NAVIGATION (zero endless wall of cards!)
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    SegmentedButton(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                        modifier = Modifier.testTag("lab_subtab_$index")
+                    ) {
+                        Text(title, maxLines = 1)
+                    }
+                }
+            }
+
+            // 3. FOCUSED SCROLLABLE TAB CONTENT
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                when (selectedTab) {
+                    0 -> SoundSectionContent(
+                        uiState = uiState,
+                        onFrequencyChange = onFrequencyChange,
+                        onAdjustFrequency = onAdjustFrequency,
+                        onSecondaryFrequencyChange = onSecondaryFrequencyChange,
+                        onWaveformChange = onWaveformChange,
+                        onCadenceChange = onCadenceChange,
+                        onMelodyChange = onMelodyChange,
+                        onTuningModeChange = onTuningModeChange,
+                        onHighPowerBoostChange = onHighPowerBoostChange,
+                        onGradualRampChange = onGradualRampChange,
+                        onUseAlarmStreamChange = onUseAlarmStreamChange,
+                        onToggleABComparison = onToggleABComparison
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Slider(
-                        value = hzToLogSlider(uiState.frequencyHz),
-                        onValueChange = { onFrequencyChange(logSliderToHz(it)) },
-                        valueRange = 0f..1f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("frequency_slider")
+                    1 -> HapticsAndVisualSectionContent(
+                        uiState = uiState,
+                        hasFlashHardware = hasFlashHardware,
+                        onVibrationPatternChange = onVibrationPatternChange,
+                        onVibrationIntervalChange = onVibrationIntervalChange,
+                        onScreenFlashChange = onScreenFlashChange,
+                        onCameraTorchChange = onCameraTorchChange,
+                        onEscalateAfter30sChange = onEscalateAfter30sChange,
+                        onDismissChallengeChange = onDismissChallengeChange
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("80 Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("500 Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("2 kHz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("8 kHz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    2 -> ProfilesSectionContent(
+                        uiState = uiState,
+                        onLoadProfile = onLoadProfile,
+                        onActivateProfile = onActivateProfile,
+                        onDeleteProfile = onDeleteProfile,
+                        onCustomProfileNameChange = onCustomProfileNameChange,
+                        onSaveCustomProfile = onSaveCustomProfile
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Quick frequency presets for 1-tap auditioning
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(150, 300, 500, 1000, 2000, 3250, 4000).forEach { presetHz ->
-                            val label = when {
-                                presetHz == 3250 -> "3.25 kHz"
-                                presetHz >= 1000 -> "${presetHz / 1000} kHz"
-                                else -> "$presetHz Hz"
-                            }
-                            FilterChip(
-                                selected = uiState.frequencyHz == presetHz,
-                                onClick = { onFrequencyChange(presetHz) },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("freq_preset_$presetHz")
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Fine-tuning stepper buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(-50, -10, +10, +50).forEach { delta ->
-                            val label = if (delta > 0) "+$delta" else "$delta"
-                            OutlinedButton(
-                                onClick = { onAdjustFrequency(delta) },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("freq_step_$delta")
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
+            // 4. ALWAYS-VISIBLE DOCKED CONTROL BAR (Play Sound + Play Vibra + Simulate!)
+            Surface(
+                tonalElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Button(
                         onClick = onToggleSound,
-                        colors = if (uiState.isPlayingSound) {
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary
-                            )
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (uiState.isPlayingSound) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
+                            .weight(1.1f)
+                            .height(50.dp)
                             .testTag("lab_toggle_sound_button")
                     ) {
                         Icon(
                             imageVector = if (uiState.isPlayingSound) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (uiState.isPlayingSound) {
-                                stringResource(R.string.btn_stop_sound)
-                            } else {
-                                stringResource(R.string.btn_test_sound)
-                            },
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Probar por canal de Alarma",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = if (uiState.useAlarmStream) {
-                                    "Usando volumen de Alarma (ignora silencio)"
-                                } else {
-                                    "Usando volumen Multimedia (botones laterales)"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = uiState.useAlarmStream,
-                            onCheckedChange = onUseAlarmStreamChange,
-                            modifier = Modifier.testTag("lab_alarm_stream_switch")
-                        )
-                    }
-                }
-            }
-
-            // Melodies & Nature Sounds transposed live to user's Hz
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Melodía o sonido en tus Hz",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Transpuesto en vivo sobre ${uiState.frequencyHz} Hz",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            modifier = Modifier.size(18.dp)
                         )
-                    }
-
-                    AlarmMelody.entries.forEach { melody ->
-                        val selected = uiState.melody == melody
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onMelodyChange(melody) }
-                                .testTag("melody_option_${melody.name}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = melody.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHighest
-                                            }
-                                        ) {
-                                            Text(
-                                                text = melody.category,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = melody.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (uiState.melody != AlarmMelody.CLASSIC_PULSE) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Modo de afinación en tu rango audible",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        MelodyTuningMode.entries.forEach { mode ->
-                            val selected = uiState.tuningMode == mode
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.secondary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onTuningModeChange(mode) }
-                                    .testTag("tuning_mode_${mode.name}")
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = mode.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                    Text(
-                                        text = mode.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("lab_effective_range_badge")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Rango real de notas",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${uiState.effectiveMinHz} – ${uiState.effectiveMaxHz} Hz",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Waveform & Cadence Configuration
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.lab_waveform_label),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    WaveformType.entries.forEach { wave ->
-                        val selected = uiState.waveform == wave
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onWaveformChange(wave) }
-                                .testTag("waveform_option_${wave.name}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = null,
-                                    tint = if (selected) {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = wave.displayName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                    Text(
-                                        text = wave.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (uiState.waveform == WaveformType.MODULATED_SWEEP) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = stringResource(R.string.lab_secondary_frequency_label),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = "${uiState.secondaryFrequencyHz} Hz",
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = JetBrainsMonoFontFamily
-                                ),
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                        Slider(
-                            value = hzToLogSlider(uiState.secondaryFrequencyHz),
-                            onValueChange = { onSecondaryFrequencyChange(logSliderToHz(it)) },
-                            valueRange = 0f..1f,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("secondary_frequency_slider")
-                        )
-                    }
-
-                    if (uiState.melody == AlarmMelody.CLASSIC_PULSE) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.lab_pulse_speed_label),
-                            style = MaterialTheme.typography.titleSmall
+                            text = if (uiState.isPlayingSound) "Detener" else "Sonido",
+                            maxLines = 1
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PulseCadence.entries.forEach { cad ->
-                                FilterChip(
-                                    selected = uiState.cadence == cad,
-                                    onClick = { onCadenceChange(cad) },
-                                    label = { Text(cad.displayName) },
-                                    modifier = Modifier.testTag("cadence_chip_${cad.name}")
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bolt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text("Modo Potencia Alta (65+ dB)", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    "Comprime el audio y añade brillo armónico para máxima proyección",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = uiState.highPowerBoost,
-                            onCheckedChange = onHighPowerBoostChange,
-                            modifier = Modifier.testTag("lab_high_power_switch")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Subida gradual (15 s)", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "Incrementa la potencia de forma progresiva",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = uiState.gradualRamp,
-                            onCheckedChange = onGradualRampChange,
-                            modifier = Modifier.testTag("lab_gradual_ramp_switch")
-                        )
-                    }
-                }
-            }
-
-            // Rhythmic Vibration & Visual Lab Card
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.lab_vibration_test_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        VibrationPattern.entries.forEach { pattern ->
-                            FilterChip(
-                                selected = uiState.vibrationPattern == pattern,
-                                onClick = { onVibrationPatternChange(pattern) },
-                                label = { Text(pattern.displayName) },
-                                modifier = Modifier.testTag("lab_vib_${pattern.name}")
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = uiState.vibrationPattern.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Text(
-                        text = "Intervalo entre ráfagas",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2, 4, 6).forEach { sec ->
-                            FilterChip(
-                                selected = uiState.vibrationIntervalSeconds == sec,
-                                onClick = { onVibrationIntervalChange(sec) },
-                                label = { Text("Cada $sec s") },
-                                modifier = Modifier.testTag("lab_interval_$sec")
-                            )
-                        }
                     }
 
                     FilledTonalButton(
                         onClick = onToggleVibration,
-                        colors = if (uiState.isTestingVibration) {
-                            ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors()
-                        },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (uiState.isTestingVibration) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            contentColor = if (uiState.isTestingVibration) {
+                                MaterialTheme.colorScheme.onSecondary
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .height(50.dp)
                             .testTag("lab_toggle_vibration_button")
                     ) {
                         Icon(
                             imageVector = if (uiState.isTestingVibration) Icons.Rounded.Stop else Icons.Rounded.Vibration,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (uiState.isTestingVibration) {
-                                stringResource(R.string.btn_stop_vibration)
-                            } else {
-                                stringResource(R.string.btn_test_vibration)
-                            }
-                        )
-                    }
-
-                    if (uiState.isTestingVibration) {
-                        VibrationPulseBanner(
-                            pattern = uiState.vibrationPattern,
-                            intervalSeconds = uiState.vibrationIntervalSeconds,
-                            hasHardware = uiState.hasVibratorHardware
-                        )
-                    }
-
-                    // Optional visual alerts for deaf-mode simulation
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LightMode,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Parpadeo de pantalla al simular",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = uiState.screenFlashInSim,
-                            onCheckedChange = onScreenFlashChange,
-                            modifier = Modifier.testTag("lab_screen_flash_switch")
+                            text = if (uiState.isTestingVibration) "Parar" else "Vibra",
+                            maxLines = 1
                         )
                     }
 
-                    if (hasFlashHardware) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FlashlightOn,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Destellos flash LED al simular",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                checked = uiState.cameraTorchInSim,
-                                onCheckedChange = onCameraTorchChange,
-                                modifier = Modifier.testTag("lab_camera_torch_switch")
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Respaldo automático tras 30 s",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "Activa vibración SOS y luz máxima si no la apagas",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = uiState.escalateAfter30sInSim,
-                            onCheckedChange = onEscalateAfter30sChange,
-                            modifier = Modifier.testTag("lab_escalate_30s_switch")
-                        )
-                    }
-                }
-            }
-
-            // Save Custom Profile & Launch Full Wake-Up Simulation
-            Card(
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedTextField(
-                        value = uiState.customProfileName,
-                        onValueChange = onCustomProfileNameChange,
-                        label = { Text("Nombre para guardar este ajuste") },
-                        placeholder = { Text("Ej. ${uiState.melody.shortName} ${uiState.frequencyHz} Hz") },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("lab_profile_name_input")
-                    )
-
-                    FilledTonalButton(
-                        onClick = onSaveCustomProfile,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("save_lab_profile_button")
-                    ) {
-                        Icon(imageVector = Icons.Rounded.BookmarkAdd, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.btn_save_lab_profile))
-                    }
-
-                    Button(
+                    OutlinedButton(
                         onClick = onSimulateFullAlarm,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .testTag("simulate_full_alarm_button")
+                            .height(50.dp)
+                            .testTag("lab_simulate_full_button")
                     ) {
-                        Icon(imageVector = Icons.Rounded.AlarmOn, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.btn_simulate_full_alarm),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                        Icon(
+                            imageVector = Icons.Rounded.AlarmOn,
+                            contentDescription = "Simular alarma",
+                            modifier = Modifier.size(18.dp)
                         )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Simular", maxLines = 1)
                     }
                 }
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(24.dp))
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SoundSectionContent(
+    uiState: SoundLabUiState,
+    onFrequencyChange: (Int) -> Unit,
+    onAdjustFrequency: (Int) -> Unit,
+    onSecondaryFrequencyChange: (Int) -> Unit,
+    onWaveformChange: (WaveformType) -> Unit,
+    onCadenceChange: (PulseCadence) -> Unit,
+    onMelodyChange: (AlarmMelody) -> Unit,
+    onTuningModeChange: (MelodyTuningMode) -> Unit,
+    onHighPowerBoostChange: (Boolean) -> Unit,
+    onGradualRampChange: (Boolean) -> Unit,
+    onUseAlarmStreamChange: (Boolean) -> Unit,
+    onToggleABComparison: () -> Unit
+) {
+    // Frequency Slider + Steppers + A/B Compare
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Frecuencia principal",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                FilledTonalButton(
+                    onClick = onToggleABComparison,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("lab_ab_compare_button")
+                ) {
+                    Icon(Icons.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (uiState.isComparingStandardAudio) "Volver a mis Hz" else "Comparar A/B",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+
+            Slider(
+                value = hzToLogSlider(uiState.frequencyHz),
+                onValueChange = { onFrequencyChange(logSliderToHz(it)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lab_frequency_slider")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(-100 to "-100", -25 to "-25", 25 to "+25", 100 to "+100").forEach { (delta, label) ->
+                    OutlinedButton(
+                        onClick = { onAdjustFrequency(delta) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("lab_freq_step_$delta")
+                    ) {
+                        Text(label, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
+    // Melodies & Tuning Mode
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "Melodía transpuesta a tus Hz",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AlarmMelody.entries.forEach { melody ->
+                    FilterChip(
+                        selected = uiState.melody == melody,
+                        onClick = { onMelodyChange(melody) },
+                        label = { Text(melody.shortName) },
+                        modifier = Modifier.testTag("lab_melody_${melody.name}")
+                    )
+                }
+            }
+
+            Text(
+                text = "Ajuste de rango",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MelodyTuningMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = uiState.tuningMode == mode,
+                        onClick = { onTuningModeChange(mode) },
+                        label = { Text(mode.displayName) },
+                        modifier = Modifier.testTag("lab_tuning_${mode.name}")
+                    )
+                }
+            }
+        }
+    }
+
+    // High-Power Boost + Waveform + Audio Channel
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            LabToggleRow(
+                title = "Modo Potencia Alta (65–80 dB)",
+                subtitle = "Compresión + refuerzo agudo para máxima claridad",
+                checked = uiState.highPowerBoost,
+                onCheckedChange = onHighPowerBoostChange,
+                testTag = "lab_high_power_switch"
+            )
+            LabToggleRow(
+                title = "Subida gradual de volumen",
+                subtitle = "Inicia suave y sube en 15 segundos",
+                checked = uiState.gradualRamp,
+                onCheckedChange = onGradualRampChange,
+                testTag = "lab_gradual_ramp_switch"
+            )
+            LabToggleRow(
+                title = "Usar canal de Alarma en prueba",
+                subtitle = "Reproduce por el volumen de alarma en vez de multimedia",
+                checked = uiState.useAlarmStream,
+                onCheckedChange = onUseAlarmStreamChange,
+                testTag = "lab_alarm_stream_switch"
+            )
+
+            Text(
+                text = "Tipo de onda y ritmo",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                WaveformType.entries.forEach { wf ->
+                    FilterChip(
+                        selected = uiState.waveform == wf,
+                        onClick = { onWaveformChange(wf) },
+                        label = { Text(wf.shortName) },
+                        modifier = Modifier.testTag("lab_wave_${wf.name}")
+                    )
+                }
+            }
+            if (uiState.waveform == WaveformType.MODULATED_SWEEP) {
+                Column {
+                    Text(
+                        text = "Frecuencia secundaria: ${uiState.secondaryFrequencyHz} Hz",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Slider(
+                        value = hzToLogSlider(uiState.secondaryFrequencyHz),
+                        onValueChange = { onSecondaryFrequencyChange(logSliderToHz(it)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PulseCadence.entries.forEach { cadence ->
+                    FilterChip(
+                        selected = uiState.cadence == cadence,
+                        onClick = { onCadenceChange(cadence) },
+                        label = { Text(cadence.displayName) },
+                        modifier = Modifier.testTag("lab_cadence_${cadence.name}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HapticsAndVisualSectionContent(
+    uiState: SoundLabUiState,
+    hasFlashHardware: Boolean,
+    onVibrationPatternChange: (VibrationPattern) -> Unit,
+    onVibrationIntervalChange: (Int) -> Unit,
+    onScreenFlashChange: (Boolean) -> Unit,
+    onCameraTorchChange: (Boolean) -> Unit,
+    onEscalateAfter30sChange: (Boolean) -> Unit,
+    onDismissChallengeChange: (DismissChallengeType) -> Unit
+) {
+    // Tactile Vibration Patterns
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Vibration, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "Patrón de vibración rítmica",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VibrationPattern.entries.forEach { pattern ->
+                    FilterChip(
+                        selected = uiState.vibrationPattern == pattern,
+                        onClick = { onVibrationPatternChange(pattern) },
+                        label = { Text(pattern.displayName) },
+                        modifier = Modifier.testTag("lab_vib_${pattern.name}")
+                    )
+                }
+            }
+            Text(
+                text = "Pausa entre pulsos: ${uiState.vibrationIntervalSeconds} s",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = uiState.vibrationIntervalSeconds.toFloat(),
+                onValueChange = { onVibrationIntervalChange(it.roundToInt()) },
+                valueRange = 1f..6f,
+                steps = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    // Visual Alerts & 30s Backup
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.LightMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "Alertas visuales y respaldo",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            LabToggleRow(
+                title = "Parpadeo de pantalla (brillo máximo)",
+                subtitle = "Destellos suaves seguros para despertar sin sonido",
+                checked = uiState.screenFlashInSim,
+                onCheckedChange = onScreenFlashChange,
+                testTag = "lab_screen_flash_switch"
+            )
+            if (hasFlashHardware) {
+                LabToggleRow(
+                    title = "Destellos de flash LED trasero",
+                    subtitle = "Ilumina la habitación con la linterna del celular",
+                    checked = uiState.cameraTorchInSim,
+                    onCheckedChange = onCameraTorchChange,
+                    testTag = "lab_camera_torch_switch"
+                )
+            }
+            LabToggleRow(
+                title = "Escalar a SOS y luz tras 30 s",
+                subtitle = "Si no apagas en 30 s sube vibración a SOS y enciende luz",
+                checked = uiState.escalateAfter30sInSim,
+                onCheckedChange = onEscalateAfter30sChange,
+                testTag = "lab_escalate_switch"
+            )
+        }
+    }
+
+    // Dismiss Challenge Preview
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Reto para apagar (en simulación)",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DismissChallengeType.entries.forEach { challenge ->
+                    FilterChip(
+                        selected = uiState.dismissChallengeInSim == challenge,
+                        onClick = { onDismissChallengeChange(challenge) },
+                        label = { Text(challenge.displayName) },
+                        modifier = Modifier.testTag("lab_challenge_${challenge.name}")
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun VibrationPulseBanner(
-    pattern: VibrationPattern,
-    intervalSeconds: Int,
-    hasHardware: Boolean
+private fun ProfilesSectionContent(
+    uiState: SoundLabUiState,
+    onLoadProfile: (HearingProfileEntity) -> Unit,
+    onActivateProfile: (HearingProfileEntity) -> Unit,
+    onDeleteProfile: (HearingProfileEntity) -> Unit,
+    onCustomProfileNameChange: (String) -> Unit,
+    onSaveCustomProfile: (Boolean) -> Unit
 ) {
-    val pulseTransition = rememberInfiniteTransition(label = "vib_visual_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 0.78f,
-        targetValue = 1.22f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = when (pattern) {
-                    VibrationPattern.SOS_INTENSE -> 260
-                    VibrationPattern.HEARTBEAT -> 380
-                    VibrationPattern.CRESCENDO_WAVES -> 620
-                    VibrationPattern.INTERVAL_BURSTS -> 520
-                },
-                easing = FastOutSlowInEasing
-            ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "vib_dot_scale"
-    )
+    var saveAsDeafMode by remember { mutableStateOf(false) }
 
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+    // Save current setup as a new profile
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(32.dp)
+            Text(
+                text = "Guardar ajuste actual como perfil",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            OutlinedTextField(
+                value = uiState.customProfileName,
+                onValueChange = onCustomProfileNameChange,
+                label = { Text("Ej. Sin audífonos, Con audífonos, Mamá") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lab_profile_name_input")
+            )
+            LabToggleRow(
+                title = "Perfil enfocado en vibración + luz (Modo Sordo)",
+                subtitle = "Prioriza alertas visuales y táctiles por defecto",
+                checked = saveAsDeafMode,
+                onCheckedChange = { saveAsDeafMode = it },
+                testTag = "lab_save_deaf_mode_switch"
+            )
+            Button(
+                onClick = { onSaveCustomProfile(saveAsDeafMode) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("lab_save_profile_button")
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .scale(pulseScale)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Vibration,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Rounded.BookmarkAdd, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Guardar y activar perfil")
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${pattern.displayName} activo · pausa $intervalSeconds s",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = if (hasHardware) {
-                        "Enviando pulsos al motor háptico del dispositivo"
-                    } else {
-                        "Vista previa visual (este dispositivo no reporta motor háptico)"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                )
+        }
+    }
+
+    // List of saved profiles
+    Text(
+        text = "Perfiles guardados (${uiState.profiles.size})",
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    uiState.profiles.forEach { profile ->
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (profile.isActive) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+            border = BorderStroke(
+                width = if (profile.isActive) 1.5.dp else 1.dp,
+                color = if (profile.isActive) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onLoadProfile(profile) }
+                .testTag("lab_profile_chip_${profile.id}")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (profile.isActive) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Activo",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = if (profile.isDeafOptimized) {
+                            "Modo Sordo · Vibración + Luz prioritarias"
+                        } else {
+                            "${profile.frequencyHz} Hz · ${profile.melody.shortName}" +
+                                if (profile.highPowerBoost) " · Potencia Alta" else ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!profile.isActive) {
+                    FilledTonalButton(
+                        onClick = { onActivateProfile(profile) },
+                        modifier = Modifier.testTag("lab_activate_profile_${profile.id}")
+                    ) {
+                        Text("Activar")
+                    }
+                }
+                if (uiState.profiles.size > 1) {
+                    IconButton(
+                        onClick = { onDeleteProfile(profile) },
+                        modifier = Modifier.testTag("lab_delete_profile_${profile.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Eliminar perfil",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private fun frequencyZoneTag(hz: Int): String = when {
-    hz < 250 -> "Grave profundo"
-    hz < 600 -> "Grave resonante"
-    hz < 1800 -> "Zona media"
-    hz < 4000 -> "Agudo claro"
-    else -> "Agudo alto"
+@Composable
+private fun LabToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
 }

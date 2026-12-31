@@ -1,16 +1,10 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +14,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,13 +22,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.AlarmOff
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FlashlightOn
@@ -45,14 +40,16 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,32 +59,27 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import coil.compose.AsyncImage
 import com.example.R
+import com.example.alarm.ReliabilityHelper
+import com.example.alarm.ReliabilityStatus
 import com.example.data.AlarmEntity
 import com.example.data.HearingProfileEntity
 import com.example.model.AlarmTimeUtils
 import com.example.model.DayMask
+import com.example.model.DismissChallengeType
+import com.example.ui.components.ReliabilitySheet
 import com.example.ui.components.SensoryBadge
 import com.example.viewmodel.AlarmListUiState
 
@@ -95,44 +87,29 @@ import com.example.viewmodel.AlarmListUiState
 @Composable
 fun AlarmsScreen(
     uiState: AlarmListUiState,
-    canScheduleExactAlarms: Boolean,
+    reliabilityStatus: ReliabilityStatus,
+    onRefreshReliability: () -> Unit,
     onCreateAlarm: () -> Unit,
     onEditAlarm: (Long) -> Unit,
     onToggleAlarm: (AlarmEntity, Boolean) -> Unit,
     onDeleteAlarm: (AlarmEntity) -> Unit,
     onTestAlarm: (AlarmEntity) -> Unit,
     onQuickDemoAlarm: () -> Unit,
+    onActivateProfile: (HearingProfileEntity) -> Unit,
+    onAutoBoostVolumeChange: (Boolean) -> Unit,
+    onOpenNightstand: () -> Unit,
     onOpenCalibration: () -> Unit,
     onOpenSoundLab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var alarmPendingDelete by remember { mutableStateOf<AlarmEntity?>(null) }
-
-    var hasNotificationPermission by remember {
-        mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            } else {
-                true
-            }
-        )
-    }
+    var showReliabilitySheet by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { granted -> hasNotificationPermission = granted }
+        onResult = { onRefreshReliability() }
     )
-
-    var exactAlarmGranted by remember(canScheduleExactAlarms) {
-        mutableStateOf(canScheduleExactAlarms)
-    }
-    LaunchedEffect(canScheduleExactAlarms) {
-        exactAlarmGranted = canScheduleExactAlarms
-    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -145,12 +122,12 @@ fun AlarmsScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 16.dp,
+                top = 14.dp,
                 bottom = 104.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Brand header
+            // Compact Brand Header with Nightstand + Quick Test
             item(key = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -160,65 +137,93 @@ fun AlarmsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineLarge,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
                             text = stringResource(R.string.home_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    FilledTonalButton(
-                        onClick = onQuickDemoAlarm,
-                        modifier = Modifier.testTag("quick_demo_alarm_button"),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "Probar")
+                        IconButton(
+                            onClick = onOpenNightstand,
+                            modifier = Modifier.testTag("open_nightstand_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = "Reloj nocturno",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onQuickDemoAlarm,
+                            modifier = Modifier.testTag("quick_demo_alarm_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = "Probar")
+                        }
                     }
                 }
             }
 
-            // Notification & Exact Alarm readiness banners
-            if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                item(key = "notif_banner") {
-                    PermissionBannerCard(
-                        text = stringResource(R.string.notification_permission_banner),
-                        actionLabel = stringResource(R.string.btn_grant_permission),
-                        testTag = "grant_notifications_button",
-                        onClick = {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            // Compact Always-Clear System Readiness Strip (Replaces messy banner stacks)
+            item(key = "reliability_strip") {
+                ReliabilityStatusPill(
+                    status = reliabilityStatus,
+                    onOpenSheet = { showReliabilitySheet = true },
+                    onQuickBoostVolume = {
+                        ReliabilityHelper.boostAlarmVolumeNow(context, targetPercent = 85)
+                        onRefreshReliability()
+                    }
+                )
+            }
+
+            // 1-Tap Profile Switcher (Sin audífonos / Con audífonos / Modo Sordo / Personal)
+            if (uiState.profiles.isNotEmpty()) {
+                item(key = "profile_switcher") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Perfil activo ahora",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(uiState.profiles, key = { it.id }) { profile ->
+                                FilterChip(
+                                    selected = profile.isActive,
+                                    onClick = { onActivateProfile(profile) },
+                                    label = {
+                                        Text(
+                                            text = if (profile.isDeafOptimized) {
+                                                "${profile.name} · Luz/Vibra"
+                                            } else {
+                                                "${profile.name} · ${profile.frequencyHz} Hz"
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("home_profile_chip_${profile.id}")
+                                )
+                            }
                         }
-                    )
+                    }
                 }
             }
 
-            if (!exactAlarmGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                item(key = "exact_alarm_banner") {
-                    PermissionBannerCard(
-                        text = stringResource(R.string.exact_alarm_permission_banner),
-                        actionLabel = "Ajustes",
-                        testTag = "grant_exact_alarm_button",
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                data = Uri.parse("package:${context.packageName}")
-                            }
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: Throwable) {
-                            }
-                        }
-                    )
-                }
-            }
-
-            // Hero status card (next alarm + active hearing profile)
+            // Clean Next Alarm Hero Card
             item(key = "hero_status") {
                 NextAlarmHeroCard(
                     uiState = uiState,
@@ -227,7 +232,7 @@ fun AlarmsScreen(
                 )
             }
 
-            // Empty state or Alarm cards
+            // Alarms list or clean empty state
             if (uiState.alarms.isEmpty()) {
                 item(key = "empty_state") {
                     EmptyAlarmsCard(
@@ -241,7 +246,7 @@ fun AlarmsScreen(
                         text = "Tus alarmas (${uiState.alarms.size})",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
 
@@ -251,7 +256,7 @@ fun AlarmsScreen(
                         onToggle = { enabled -> onToggleAlarm(alarm, enabled) },
                         onEdit = { onEditAlarm(alarm.id) },
                         onTest = { onTestAlarm(alarm) },
-                        onRequestDelete = { alarmPendingDelete = alarm }
+                        onDelete = { alarmPendingDelete = alarm }
                     )
                 }
             }
@@ -259,50 +264,64 @@ fun AlarmsScreen(
 
         ExtendedFloatingActionButton(
             onClick = onCreateAlarm,
+            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+            text = { Text(stringResource(R.string.btn_new_alarm)) },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.btn_new_alarm),
-                    fontWeight = FontWeight.Bold
-                )
-            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 20.dp)
-                .testTag("fab_new_alarm")
+                .padding(20.dp)
+                .testTag("create_alarm_fab")
         )
     }
 
-    alarmPendingDelete?.let { target ->
+    if (showReliabilitySheet) {
+        ReliabilitySheet(
+            status = reliabilityStatus,
+            autoBoostAlarmVolume = uiState.defaults.autoBoostAlarmVolume,
+            onDismiss = { showReliabilitySheet = false },
+            onRequestNotifications = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    ReliabilityHelper.openAppDetailsSettings(context)
+                }
+            },
+            onOpenExactAlarmSettings = { ReliabilityHelper.openExactAlarmSettings(context) },
+            onOpenFullScreenSettings = { ReliabilityHelper.openFullScreenIntentSettings(context) },
+            onOpenBatterySettings = { ReliabilityHelper.openBatteryOptimizationSettings(context) },
+            onOpenAppSettings = { ReliabilityHelper.openAppDetailsSettings(context) },
+            onBoostVolumeNow = {
+                ReliabilityHelper.boostAlarmVolumeNow(context, targetPercent = 85)
+                onRefreshReliability()
+            },
+            onAutoBoostToggle = onAutoBoostVolumeChange
+        )
+    }
+
+    alarmPendingDelete?.let { alarm ->
         AlertDialog(
             onDismissRequest = { alarmPendingDelete = null },
-            title = { Text("Eliminar alarma") },
+            title = { Text("¿Eliminar alarma?") },
             text = {
                 Text(
-                    "¿Seguro que deseas eliminar la alarma de las ${AlarmTimeUtils.formatClock(target.hour, target.minute)} (${target.label})?"
+                    "Se eliminará la alarma de las ${AlarmTimeUtils.formatClock(alarm.hour, alarm.minute)} (${alarm.label})."
                 )
             },
             confirmButton = {
-                TextButton(
+                Button(
                     onClick = {
-                        onDeleteAlarm(target)
+                        onDeleteAlarm(alarm)
                         alarmPendingDelete = null
                     },
                     modifier = Modifier.testTag("confirm_delete_alarm_button")
                 ) {
-                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.btn_delete_alarm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { alarmPendingDelete = null }) {
-                    Text("Cancelar")
+                    Text(stringResource(R.string.btn_cancel))
                 }
             }
         )
@@ -310,49 +329,84 @@ fun AlarmsScreen(
 }
 
 @Composable
-private fun PermissionBannerCard(
-    text: String,
-    actionLabel: String,
-    testTag: String,
-    onClick: () -> Unit
+private fun ReliabilityStatusPill(
+    status: ReliabilityStatus,
+    onOpenSheet: () -> Unit,
+    onQuickBoostVolume: () -> Unit
 ) {
+    val isReady = status.isAllReady
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(16.dp),
+        color = when {
+            status.isAlarmVolumeLow -> MaterialTheme.colorScheme.errorContainer
+            isReady -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+            else -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f)
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                status.isAlarmVolumeLow -> MaterialTheme.colorScheme.error
+                isReady -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+                else -> MaterialTheme.colorScheme.tertiary
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenSheet)
+            .testTag("reliability_status_pill")
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.NotificationsActive,
+                imageVector = when {
+                    status.isAlarmVolumeLow -> Icons.AutoMirrored.Rounded.VolumeOff
+                    isReady -> Icons.Rounded.CheckCircle
+                    else -> Icons.Rounded.WarningAmber
+                },
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = when {
+                    status.isAlarmVolumeLow -> MaterialTheme.colorScheme.error
+                    isReady -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.tertiary
+                },
                 modifier = Modifier.size(22.dp)
             )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-            FilledTonalButton(
-                onClick = onClick,
-                modifier = Modifier.testTag(testTag),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = when {
+                        status.isAlarmVolumeLow -> "Volumen de alarma bajo (${status.alarmVolumePercent}%)"
+                        isReady -> "Sistema listo para despertar · Vol ${status.alarmVolumePercent}%"
+                        else -> "${status.pendingIssuesCount} ajustes recomendados para bloqueo/batería"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            ) {
-                Text(actionLabel)
+                Text(
+                    text = "Toca para revisar bloqueo, batería y volumen",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (status.isAlarmVolumeLow) {
+                FilledTonalButton(
+                    onClick = onQuickBoostVolume,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("quick_boost_volume_button")
+                ) {
+                    Text("Subir")
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NextAlarmHeroCard(
     uiState: AlarmListUiState,
@@ -360,145 +414,104 @@ private fun NextAlarmHeroCard(
     onOpenSoundLab: () -> Unit
 ) {
     val next = uiState.nextAlarm
-    val profile: HearingProfileEntity? = uiState.activeProfile
+    val activeProfile = uiState.activeProfile
 
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                            MaterialTheme.colorScheme.surfaceContainer,
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.32f)
-                        )
-                    )
-                )
-                .padding(20.dp)
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (next != null) Icons.Rounded.Alarm else Icons.Rounded.AlarmOff,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = if (next != null) stringResource(R.string.next_alarm_label) else stringResource(R.string.no_active_alarms),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (next != null) {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = AlarmTimeUtils.formatClock(next.alarm.hour, next.alarm.minute),
-                        style = MaterialTheme.typography.displayLarge,
+                        text = if (next != null) {
+                            "${stringResource(R.string.next_alarm_label)} · ${next.countdownText}"
+                        } else {
+                            stringResource(R.string.no_active_alarms)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (next != null) {
+                            AlarmTimeUtils.formatClock(next.alarm.hour, next.alarm.minute)
+                        } else {
+                            "--:--"
+                        },
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
+                    if (next != null) {
                         Text(
-                            text = next.countdownText,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${next.alarm.label} · ${DayMask.formatDaysSummary(next.alarm.daysMask)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Text(
-                    text = "Lista para calibrar y despertar a tu medida",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Active hearing profile strip
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenSoundLab)
-                    .testTag("active_profile_strip")
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondaryContainer)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Hearing,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.active_profile_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Text(
-                            text = profile?.name ?: "Graves Resonantes",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = "${next.alarm.label} · ${DayMask.formatDaysSummary(next.alarm.daysMask)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = if (profile != null) {
-                                "${profile.melody.shortName} · ${profile.frequencyHz} Hz · ${profile.waveform.shortName}"
-                            } else {
-                                "Pájaros · 3250 Hz · Armónico"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                    TextButton(
-                        onClick = onOpenCalibration,
-                        modifier = Modifier.testTag("hero_calibrate_button")
+                }
+                if (activeProfile != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
-                        Text("Calibrar")
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = if (activeProfile.isDeafOptimized) "Táctil+Luz" else "${activeProfile.frequencyHz} Hz",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = activeProfile.melody.shortName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenCalibration,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("hero_open_calibration_button")
+                ) {
+                    Icon(Icons.Rounded.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Oído / IA", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onOpenSoundLab,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("hero_open_lab_button")
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Estudio Hz", maxLines = 1)
                 }
             }
         }
@@ -510,92 +523,52 @@ private fun EmptyAlarmsCard(
     onCreateAlarm: () -> Unit,
     onOpenCalibration: () -> Unit
 ) {
-    val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_acoustic_hero_1798586882292)
-    } else {
-        null
-    }
-
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Alarm,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(44.dp)
+            )
+            Text(
+                text = stringResource(R.string.empty_alarms_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.empty_alarms_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onCreateAlarm,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
+                    .height(50.dp)
+                    .testTag("empty_create_alarm_button")
             ) {
-                AsyncImage(
-                    model = R.drawable.img_acoustic_hero_1798586882292,
-                    contentDescription = "Ilustración de ondas acústicas personalizadas",
-                    placeholder = previewPainter,
-                    error = previewPainter,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
-                                )
-                            )
-                        )
-                )
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.btn_new_alarm))
             }
-
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = stringResource(R.string.empty_alarms_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.empty_alarms_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = onOpenCalibration,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("empty_start_calibration_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Calibrar Hz")
-                    }
-                    OutlinedButton(
-                        onClick = onCreateAlarm,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("empty_create_alarm_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Crear alarma")
-                    }
-                }
+            TextButton(
+                onClick = onOpenCalibration,
+                modifier = Modifier.testTag("empty_calibrate_button")
+            ) {
+                Text("Calibrar mi audición primero")
             }
         }
     }
@@ -608,30 +581,34 @@ private fun AlarmItemCard(
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onTest: () -> Unit,
-    onRequestDelete: () -> Unit
+    onDelete: () -> Unit
 ) {
-    val activeBorder = if (alarm.isEnabled) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    }
-
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = if (alarm.isEnabled) {
-                MaterialTheme.colorScheme.surfaceContainer
+                MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+                MaterialTheme.colorScheme.surfaceContainer
             }
         ),
-        border = activeBorder,
+        border = BorderStroke(
+            width = if (alarm.isEnabled) 1.5.dp else 1.dp,
+            color = if (alarm.isEnabled) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("alarm_card_${alarm.id}")
             .clickable(onClick = onEdit)
+            .testTag("alarm_card_${alarm.id}")
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -640,7 +617,8 @@ private fun AlarmItemCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = AlarmTimeUtils.formatClock(alarm.hour, alarm.minute),
-                        style = MaterialTheme.typography.displayMedium,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
                         color = if (alarm.isEnabled) {
                             MaterialTheme.colorScheme.onSurface
                         } else {
@@ -648,14 +626,13 @@ private fun AlarmItemCard(
                         }
                     )
                     Text(
-                        text = "${alarm.label.ifBlank { "Alarma" }} · ${DayMask.formatDaysSummary(alarm.daysMask)}",
+                        text = "${alarm.label} · ${DayMask.formatDaysSummary(alarm.daysMask)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
                 Switch(
                     checked = alarm.isEnabled,
                     onCheckedChange = onToggle,
@@ -663,97 +640,70 @@ private fun AlarmItemCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Sensory stimulus chips
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (alarm.audioEnabled) {
                     SensoryBadge(
                         icon = Icons.Rounded.GraphicEq,
-                        label = "${alarm.melody.shortName} · ${alarm.frequencyHz} Hz",
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        label = "${alarm.melody.shortName} · ${alarm.frequencyHz} Hz"
                     )
                 }
                 if (alarm.vibrationEnabled) {
                     SensoryBadge(
                         icon = Icons.Rounded.Vibration,
-                        label = "${alarm.vibrationPattern.shortName} · c/${alarm.vibrationIntervalSeconds}s",
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        label = alarm.vibrationPattern.shortName
                     )
                 }
                 if (alarm.screenFlashEnabled) {
-                    SensoryBadge(
-                        icon = Icons.Rounded.LightMode,
-                        label = "Destello pantalla"
-                    )
+                    SensoryBadge(icon = Icons.Rounded.LightMode, label = "Luz")
                 }
                 if (alarm.cameraTorchEnabled) {
-                    SensoryBadge(
-                        icon = Icons.Rounded.FlashlightOn,
-                        label = "Flash LED"
-                    )
+                    SensoryBadge(icon = Icons.Rounded.FlashlightOn, label = "Flash")
                 }
-                if (alarm.escalateAfter30s) {
+                if (alarm.dismissChallenge != DismissChallengeType.HOLD) {
                     SensoryBadge(
                         icon = Icons.Rounded.NotificationsActive,
-                        label = "Respaldo 30s"
+                        label = "Reto: ${alarm.dismissChallenge.shortName}"
+                    )
+                }
+                if (alarm.wakeUpCheckEnabled) {
+                    SensoryBadge(
+                        icon = Icons.Rounded.VerifiedUser,
+                        label = "Check 5m"
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Apagar ${alarm.holdToDismissSeconds}s · +${alarm.snoozeMinutes} min",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton(
-                        onClick = onTest,
-                        modifier = Modifier.testTag("alarm_test_button_${alarm.id}"),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Probar")
-                    }
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.testTag("alarm_edit_button_${alarm.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.btn_edit_alarm),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onRequestDelete,
-                        modifier = Modifier.testTag("alarm_delete_button_${alarm.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = stringResource(R.string.btn_delete_alarm),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                TextButton(
+                    onClick = onTest,
+                    modifier = Modifier.testTag("alarm_test_${alarm.id}")
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Probar")
+                }
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("alarm_edit_${alarm.id}")
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Editar alarma")
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("alarm_delete_${alarm.id}")
+                ) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Eliminar alarma",
+                        tint = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }

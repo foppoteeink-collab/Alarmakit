@@ -169,6 +169,33 @@ enum class HearingRating(
     }
 }
 
+enum class DismissChallengeType(
+    val displayName: String,
+    val shortName: String,
+    val description: String
+) {
+    HOLD(
+        displayName = "Mantener pulsado",
+        shortName = "Mantener",
+        description = "Mantén presionado el botón sin soltar durante varios segundos"
+    ),
+    SHAKE(
+        displayName = "Agitar celular",
+        shortName = "Agitar",
+        description = "Agita el teléfono 6 veces con firmeza con confirmación táctil"
+    ),
+    COLOR_SEQUENCE(
+        displayName = "Secuencia de colores",
+        shortName = "Colores",
+        description = "Toca 3 colores brillantes en orden (100% visual, sin audio)"
+    );
+
+    companion object {
+        fun fromName(name: String?): DismissChallengeType =
+            entries.firstOrNull { it.name == name } ?: HOLD
+    }
+}
+
 /**
  * Standard audiometric test bands spanning deep bass resonance to high treble.
  */

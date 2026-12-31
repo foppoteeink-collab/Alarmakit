@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AudiometryPhotoAnalyzer
 import com.example.data.AlarmakitRepository
+import com.example.data.AudiometryRecordEntity
 import com.example.data.CalibrationPointEntity
 import com.example.data.HearingProfileEntity
 import com.example.engine.ClinicalAudiogram
@@ -43,8 +44,8 @@ enum class CalibrationPhase {
 }
 
 enum class InAppTestMode(val displayName: String, val subtitle: String) {
-    SPEAKER_BOTH("Altavoz (Ambos oídos)", "Rápida · 10 frecuencias usando el parlante del teléfono"),
-    HEADPHONES_BINAURAL("Audífonos (OI y OD por separado)", "Equilibra cada oído midiendo primero OI y luego OD")
+    SPEAKER_BOTH("Altavoz (Ambos)", "10 frecuencias con el parlante del celular"),
+    HEADPHONES_BINAURAL("Audífonos (OI y OD)", "Mide primero oído izquierdo y luego derecho")
 }
 
 enum class TestVolumeLevel(val label: String, val gain: Double) {
@@ -77,12 +78,14 @@ private data class CalibrationInternalState(
     val testVolume: TestVolumeLevel = TestVolumeLevel.MEDIUM,
     val currentStepIndex: Int = 0,
     val isPlayingTone: Boolean = false,
+    val isPlayingStandardCompare: Boolean = false,
     val ratings: Map<Int, HearingRating> = emptyMap(),
     val leftEarRatings: Map<Int, HearingRating> = emptyMap(),
     val rightEarRatings: Map<Int, HearingRating> = emptyMap(),
     val profileName: String = "Mi Perfil Auditivo",
     val clinicalAudiogram: ClinicalAudiogram = ClinicalAudiogram(),
     val clinicalProfileName: String = "Mi Audiometría Clínica",
+    val lastClinicalSource: String = "CLINICAL_MANUAL",
     val isAnalyzingPhoto: Boolean = false,
     val analysisStatusMessage: String? = null,
     val analysisError: String? = null,
@@ -98,14 +101,17 @@ data class CalibrationUiState(
     val currentFrequencyHz: Int = CALIBRATION_FREQUENCIES_HZ.first(),
     val currentEarChannel: AudioEarChannel = AudioEarChannel.BOTH,
     val isPlayingTone: Boolean = false,
+    val isPlayingStandardCompare: Boolean = false,
     val ratings: Map<Int, HearingRating> = emptyMap(),
     val leftEarRatings: Map<Int, HearingRating> = emptyMap(),
     val rightEarRatings: Map<Int, HearingRating> = emptyMap(),
     val savedPoints: List<CalibrationPointEntity> = emptyList(),
+    val audiometryHistory: List<AudiometryRecordEntity> = emptyList(),
     val recommendation: CalibrationRecommendation? = null,
     val profileName: String = "Mi Perfil Auditivo",
     val clinicalAudiogram: ClinicalAudiogram = ClinicalAudiogram(),
     val clinicalRecommendation: ClinicalProfileRecommendation = ClinicalAudiometryEngine.computeOptimalProfile(ClinicalAudiogram()),
+    val clinicalPlainLanguageSummary: String = "",
     val clinicalProfileName: String = "Mi Audiometría Clínica",
     val isAnalyzingPhoto: Boolean = false,
     val analysisStatusMessage: String? = null,
@@ -134,8 +140,9 @@ class CalibrationViewModel(
 
     val uiState: StateFlow<CalibrationUiState> = combine(
         internalState,
-        repository.calibrationPoints
-    ) { state, savedPoints ->
+        repository.calibrationPoints,
+        repository.audiometryHistory
+    ) { state, savedPoints, history ->
         val steps = buildSteps(state.testMode)
         val step = steps.getOrElse(state.currentStepIndex) { steps.first() }
         val recommendation = if (state.phase == CalibrationPhase.RESULTS) {
@@ -150,6 +157,7 @@ class CalibrationViewModel(
             null
         }
         val clinicalRec = ClinicalAudiometryEngine.computeOptimalProfile(state.clinicalAudiogram)
+        val plainSummary = buildPlainLanguageSummary(state.clinicalAudiogram, clinicalRec)
 
         CalibrationUiState(
             phase = state.phase,
@@ -160,14 +168,17 @@ class CalibrationViewModel(
             currentFrequencyHz = step.frequencyHz,
             currentEarChannel = step.earChannel,
             isPlayingTone = state.isPlayingTone,
+            isPlayingStandardCompare = state.isPlayingStandardCompare,
             ratings = state.ratings,
             leftEarRatings = state.leftEarRatings,
             rightEarRatings = state.rightEarRatings,
             savedPoints = savedPoints,
+            audiometryHistory = history,
             recommendation = recommendation,
             profileName = state.profileName,
             clinicalAudiogram = state.clinicalAudiogram,
             clinicalRecommendation = clinicalRec,
+            clinicalPlainLanguageSummary = plainSummary,
             clinicalProfileName = state.clinicalProfileName,
             isAnalyzingPhoto = state.isAnalyzingPhoto,
             analysisStatusMessage = state.analysisStatusMessage,
@@ -204,6 +215,7 @@ class CalibrationViewModel(
                 testVolume = vol,
                 currentStepIndex = 0,
                 isPlayingTone = false,
+                isPlayingStandardCompare = false,
                 ratings = emptyMap(),
                 leftEarRatings = emptyMap(),
                 rightEarRatings = emptyMap(),
@@ -240,12 +252,12 @@ class CalibrationViewModel(
                 maxGain = state.testVolume.gain
             )
         )
-        internalState.update { it.copy(isPlayingTone = true) }
+        internalState.update { it.copy(isPlayingTone = true, isPlayingStandardCompare = false) }
     }
 
     fun stopTone() {
         synthesizer.stop()
-        internalState.update { it.copy(isPlayingTone = false) }
+        internalState.update { it.copy(isPlayingTone = false, isPlayingStandardCompare = false) }
     }
 
     fun recordRating(rating: HearingRating) {
@@ -266,7 +278,6 @@ class CalibrationViewModel(
             state.rightEarRatings
         }
 
-        // Combined best-ear map for chart rendering
         val updatedCombined = when (step.earChannel) {
             AudioEarChannel.BOTH -> state.ratings + (step.frequencyHz to rating)
             AudioEarChannel.LEFT, AudioEarChannel.RIGHT -> {
@@ -339,7 +350,7 @@ class CalibrationViewModel(
             leftRatings = state.leftEarRatings,
             rightRatings = state.rightEarRatings
         )
-        if (state.isPlayingTone) {
+        if (state.isPlayingTone && !state.isPlayingStandardCompare) {
             stopTone()
         } else {
             synthesizer.stop()
@@ -357,7 +368,31 @@ class CalibrationViewModel(
                     maxGain = if (rec.highPowerBoost) 0.96 else 0.84
                 )
             )
-            internalState.update { it.copy(isPlayingTone = true) }
+            internalState.update { it.copy(isPlayingTone = true, isPlayingStandardCompare = false) }
+        }
+    }
+
+    fun previewStandardComparisonTone() {
+        val state = internalState.value
+        if (state.isPlayingTone && state.isPlayingStandardCompare) {
+            stopTone()
+        } else {
+            synthesizer.stop()
+            synthesizer.start(
+                ToneConfig(
+                    frequencyHz = 1000,
+                    secondaryFrequencyHz = 1000,
+                    waveform = WaveformType.PURE_SINE,
+                    cadence = PulseCadence.RHYTHMIC,
+                    melody = AlarmMelody.CLASSIC_PULSE,
+                    tuningMode = MelodyTuningMode.MUSICAL_CENTERED,
+                    highPowerBoost = false,
+                    gradualRamp = false,
+                    useAlarmStream = false,
+                    maxGain = 0.65
+                )
+            )
+            internalState.update { it.copy(isPlayingTone = true, isPlayingStandardCompare = true) }
         }
     }
 
@@ -377,8 +412,9 @@ class CalibrationViewModel(
                 ratingScore = (state.ratings[hz] ?: HearingRating.NOT_HEARD).score
             )
         }
+        val cleanName = state.profileName.trim().ifBlank { "Mi Perfil ${rec.primaryHz} Hz" }
         val profile = HearingProfileEntity(
-            name = state.profileName.trim().ifBlank { "Mi Perfil ${rec.primaryHz} Hz" },
+            name = cleanName,
             frequencyHz = rec.primaryHz,
             secondaryFrequencyHz = rec.secondaryHz,
             waveformName = rec.waveform.name,
@@ -389,12 +425,23 @@ class CalibrationViewModel(
             isActive = true,
             isDeafOptimized = rec.isDeafOptimized
         )
+        val historyRecord = AudiometryRecordEntity(
+            title = cleanName,
+            sourceType = if (state.testMode == InAppTestMode.HEADPHONES_BINAURAL) "IN_APP_HEADPHONES" else "IN_APP_SPEAKER",
+            rightPtaDb = -1,
+            leftPtaDb = -1,
+            recommendedHz = rec.primaryHz,
+            secondaryHz = rec.secondaryHz,
+            highPowerRecommended = rec.highPowerBoost,
+            isDeafOptimized = rec.isDeafOptimized,
+            plainSummary = rec.summaryText
+        )
         viewModelScope.launch {
-            repository.saveCalibrationResults(entities, profile)
+            repository.saveCalibrationResults(entities, profile, historyRecord)
             internalState.update {
                 it.copy(
                     phase = CalibrationPhase.INTRO,
-                    savedMessage = "Perfil \"${profile.name}\" guardado y activado"
+                    savedMessage = "Perfil \"${profile.name}\" guardado en tu historial y activado"
                 )
             }
             onComplete()
@@ -419,6 +466,7 @@ class CalibrationViewModel(
             it.copy(
                 phase = CalibrationPhase.INTRO,
                 isPlayingTone = false,
+                isPlayingStandardCompare = false,
                 analysisError = null
             )
         }
@@ -475,6 +523,7 @@ class CalibrationViewModel(
                     it.copy(
                         clinicalAudiogram = result.audiogram,
                         clinicalProfileName = "Mi Audiometría · ${rec.primaryHz} Hz",
+                        lastClinicalSource = "CLINICAL_AI",
                         isAnalyzingPhoto = false,
                         analysisStatusMessage = result.summaryEs,
                         analysisError = null
@@ -508,7 +557,7 @@ class CalibrationViewModel(
     fun previewClinicalRecommended() {
         val state = internalState.value
         val rec = ClinicalAudiometryEngine.computeOptimalProfile(state.clinicalAudiogram)
-        if (state.isPlayingTone) {
+        if (state.isPlayingTone && !state.isPlayingStandardCompare) {
             stopTone()
         } else {
             synthesizer.stop()
@@ -527,7 +576,7 @@ class CalibrationViewModel(
                     maxGain = if (rec.highPowerBoost) 0.98 else 0.85
                 )
             )
-            internalState.update { it.copy(isPlayingTone = true) }
+            internalState.update { it.copy(isPlayingTone = true, isPlayingStandardCompare = false) }
         }
     }
 
@@ -536,8 +585,8 @@ class CalibrationViewModel(
         val state = internalState.value
         val audiogram = state.clinicalAudiogram
         val rec = ClinicalAudiometryEngine.computeOptimalProfile(audiogram)
+        val plainSummary = buildPlainLanguageSummary(audiogram, rec)
 
-        // Convert clinical better-ear dB thresholds into visual CalibrationPointEntity bars
         val points = CALIBRATION_FREQUENCIES_HZ.map { hz ->
             val nearestClinicalHz = audiogram.leftEarDb.keys.minByOrNull { kotlin.math.abs(it - hz) } ?: 1000
             val bestDb = minOf(
@@ -552,8 +601,9 @@ class CalibrationViewModel(
             CalibrationPointEntity(frequencyHz = hz, ratingScore = score)
         }
 
+        val cleanName = state.clinicalProfileName.trim().ifBlank { "Mi Audiometría · ${rec.primaryHz} Hz" }
         val profile = HearingProfileEntity(
-            name = state.clinicalProfileName.trim().ifBlank { "Mi Audiometría · ${rec.primaryHz} Hz" },
+            name = cleanName,
             frequencyHz = rec.primaryHz,
             secondaryFrequencyHz = rec.secondaryHz,
             waveformName = rec.waveform.name,
@@ -565,20 +615,92 @@ class CalibrationViewModel(
             isDeafOptimized = rec.isDeafOptimized
         )
 
+        val historyRecord = AudiometryRecordEntity(
+            title = cleanName,
+            sourceType = state.lastClinicalSource,
+            rightPtaDb = rec.rightPtaDb,
+            leftPtaDb = rec.leftPtaDb,
+            recommendedHz = rec.primaryHz,
+            secondaryHz = rec.secondaryHz,
+            highPowerRecommended = rec.highPowerBoost,
+            isDeafOptimized = rec.isDeafOptimized,
+            plainSummary = plainSummary,
+            rightEarSerialized = serializeEarMap(audiogram.rightEarDb),
+            leftEarSerialized = serializeEarMap(audiogram.leftEarDb)
+        )
+
         viewModelScope.launch {
-            repository.saveCalibrationResults(points, profile)
+            repository.saveCalibrationResults(points, profile, historyRecord)
             internalState.update {
                 it.copy(
                     phase = CalibrationPhase.INTRO,
-                    savedMessage = "Perfil clínico \"${profile.name}\" guardado y activado"
+                    savedMessage = "Audiometría guardada en tu historial y activada (${rec.primaryHz} Hz)"
                 )
             }
             onComplete()
         }
     }
 
+    fun applyHistoryRecord(record: AudiometryRecordEntity) {
+        viewModelScope.launch {
+            val profile = HearingProfileEntity(
+                name = record.title,
+                frequencyHz = record.recommendedHz,
+                secondaryFrequencyHz = record.secondaryHz,
+                waveformName = WaveformType.HARMONIC_PULSE.name,
+                cadenceName = if (record.isDeafOptimized) PulseCadence.URGENT.name else PulseCadence.RHYTHMIC.name,
+                melodyName = if (record.isDeafOptimized) AlarmMelody.CLASSIC_PULSE.name else AlarmMelody.MORNING_BIRDS.name,
+                tuningModeName = MelodyTuningMode.STRICT_BAND.name,
+                highPowerBoost = record.highPowerRecommended,
+                isActive = true,
+                isDeafOptimized = record.isDeafOptimized
+            )
+            repository.saveProfileAndActivate(profile)
+            internalState.update {
+                it.copy(savedMessage = "Calibración \"${record.title}\" (${record.recommendedHz} Hz) activada")
+            }
+        }
+    }
+
+    fun deleteHistoryRecord(record: AudiometryRecordEntity) {
+        viewModelScope.launch {
+            repository.deleteAudiometryRecord(record.id)
+            internalState.update {
+                it.copy(savedMessage = "Registro eliminado del historial")
+            }
+        }
+    }
+
     fun clearSavedMessage() {
         internalState.update { it.copy(savedMessage = null) }
+    }
+
+    private fun serializeEarMap(map: Map<Int, Int>): String =
+        map.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+
+    private fun buildPlainLanguageSummary(
+        audiogram: ClinicalAudiogram,
+        rec: ClinicalProfileRecommendation
+    ): String {
+        val betterEarText = when {
+            rec.leftPtaDb + 5 < rec.rightPtaDb -> "Tu oído izquierdo (${rec.leftPtaDb} dB) percibe mejor que el derecho (${rec.rightPtaDb} dB)."
+            rec.rightPtaDb + 5 < rec.leftPtaDb -> "Tu oído derecho (${rec.rightPtaDb} dB) percibe mejor que el izquierdo (${rec.leftPtaDb} dB)."
+            else -> "Ambos oídos están en un nivel similar (OD ${rec.rightPtaDb} dB / OI ${rec.leftPtaDb} dB)."
+        }
+
+        val severityPlain = when {
+            rec.isDeafOptimized -> "Como los umbrales son muy profundos, no dependemos solo del sonido: activamos vibración fuerte, parpadeo de pantalla y flash como señal principal."
+            rec.highPowerBoost -> "Al tener pérdida moderada-severa, una alarma común suele pasar desapercibida. Por eso enfocamos la energía en ${rec.primaryHz} Hz con Potencia Alta y refuerzo en ${rec.secondaryHz} Hz."
+            else -> "Tus oídos responden bien en la zona de ${rec.primaryHz} Hz; adaptamos las melodías a ese rango para despertar con claridad sin lastimar."
+        }
+
+        val boneNote = if ((audiogram.rightBoneLowDb ?: 100) <= 45) {
+            " Además, tu buena conducción ósea ayuda a que la vibración del celular en la almohada o mesa te despierte con seguridad."
+        } else {
+            ""
+        }
+
+        return "$betterEarText $severityPlain$boneNote"
     }
 
     private fun computeInAppRecommendation(
@@ -612,7 +734,6 @@ class CalibrationViewModel(
 
         return when {
             clearBands.size >= 2 -> {
-                // Favor bands >= 1500 Hz if available so the phone speaker projects maximally
                 val speakerFriendly = clearBands.filter { it in 1500..4000 }
                 val primary = if (speakerFriendly.isNotEmpty()) {
                     speakerFriendly[speakerFriendly.size / 2]
@@ -663,7 +784,7 @@ class CalibrationViewModel(
             else -> {
                 CalibrationRecommendation(
                     primaryHz = 220,
-                    secondaryFrequencyFallback(220),
+                    secondaryHz = 440,
                     waveform = WaveformType.HARMONIC_PULSE,
                     melody = AlarmMelody.CLASSIC_PULSE,
                     tuningMode = MelodyTuningMode.STRICT_BAND,
@@ -674,8 +795,6 @@ class CalibrationViewModel(
             }
         }
     }
-
-    private fun secondaryFrequencyFallback(primary: Int): Int = (primary * 2).coerceAtMost(6000)
 
     override fun onCleared() {
         stopTone()

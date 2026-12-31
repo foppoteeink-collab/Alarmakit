@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Hearing
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -51,19 +53,25 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ai.configureAppCheck
+import com.example.alarm.ReliabilityHelper
 import com.example.data.AlarmEntity
 import com.example.ui.screens.AlarmEditorScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.CalibrationScreen
+import com.example.ui.screens.NightstandScreen
 import com.example.ui.screens.SoundLabScreen
+import com.example.ui.screens.TimerScreen
 import com.example.ui.theme.AlarmakitTheme
 import com.example.viewmodel.AlarmListViewModel
 import com.example.viewmodel.CalibrationViewModel
 import com.example.viewmodel.SoundLabViewModel
+import com.example.viewmodel.TimerViewModel
 
 const val ROUTE_ALARMS = "alarms"
-const val ROUTE_CALIBRATION = "calibration"
+const val ROUTE_TIMER = "timer"
 const val ROUTE_SOUND_LAB = "sound_lab"
+const val ROUTE_CALIBRATION = "calibration"
+const val ROUTE_NIGHTSTAND = "nightstand"
 const val ROUTE_EDITOR_BASE = "editor"
 const val ROUTE_EDITOR_PATTERN = "editor/{alarmId}"
 
@@ -84,18 +92,25 @@ private val topLevelTabs = listOf(
         testTag = "nav_tab_alarms"
     ),
     TopLevelTab(
+        route = ROUTE_TIMER,
+        labelRes = R.string.nav_timer,
+        selectedIcon = Icons.Rounded.Timer,
+        unselectedIcon = Icons.Outlined.Timer,
+        testTag = "nav_tab_timer"
+    ),
+    TopLevelTab(
+        route = ROUTE_SOUND_LAB,
+        labelRes = R.string.nav_sound_lab,
+        selectedIcon = Icons.Rounded.Tune,
+        unselectedIcon = Icons.Outlined.Tune,
+        testTag = "nav_tab_sound_lab"
+    ),
+    TopLevelTab(
         route = ROUTE_CALIBRATION,
         labelRes = R.string.nav_calibration,
         selectedIcon = Icons.Rounded.Hearing,
         unselectedIcon = Icons.Outlined.Hearing,
         testTag = "nav_tab_calibration"
-    ),
-    TopLevelTab(
-        route = ROUTE_SOUND_LAB,
-        labelRes = R.string.nav_sound_lab,
-        selectedIcon = Icons.Rounded.GraphicEq,
-        unselectedIcon = Icons.Outlined.GraphicEq,
-        testTag = "nav_tab_sound_lab"
     )
 )
 
@@ -124,6 +139,9 @@ private fun AlarmakitMainShell(container: AppContainer) {
     val alarmViewModel: AlarmListViewModel = viewModel(
         factory = AlarmListViewModel.Factory(container.repository, container.scheduler)
     )
+    val timerViewModel: TimerViewModel = viewModel(
+        factory = TimerViewModel.Factory(container.repository, container.scheduler)
+    )
     val calibrationViewModel: CalibrationViewModel = viewModel(
         factory = CalibrationViewModel.Factory(
             container.repository,
@@ -141,14 +159,15 @@ private fun AlarmakitMainShell(container: AppContainer) {
     )
 
     val alarmState by alarmViewModel.uiState.collectAsStateWithLifecycle()
+    val timerState by timerViewModel.uiState.collectAsStateWithLifecycle()
     val calibrationState by calibrationViewModel.uiState.collectAsStateWithLifecycle()
     val soundLabState by soundLabViewModel.uiState.collectAsStateWithLifecycle()
 
-    var canScheduleExact by remember { mutableStateOf(container.scheduler.canScheduleExactAlarms()) }
+    var reliabilityStatus by remember { mutableStateOf(ReliabilityHelper.inspect(context)) }
     val hasFlashHardware = remember { container.torchController.hasFlashHardware() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        canScheduleExact = container.scheduler.canScheduleExactAlarms()
+        reliabilityStatus = ReliabilityHelper.inspect(context)
     }
 
     // Unified snackbar feedback from any screen
@@ -156,6 +175,12 @@ private fun AlarmakitMainShell(container: AppContainer) {
         alarmState.message?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             alarmViewModel.clearMessage()
+        }
+    }
+    LaunchedEffect(timerState.feedbackMessage) {
+        timerState.feedbackMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            timerViewModel.clearFeedback()
         }
     }
     LaunchedEffect(calibrationState.savedMessage) {
@@ -206,7 +231,7 @@ private fun AlarmakitMainShell(container: AppContainer) {
                                         contentDescription = stringResource(tab.labelRes)
                                     )
                                 },
-                                label = { Text(stringResource(tab.labelRes)) },
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -232,7 +257,7 @@ private fun AlarmakitMainShell(container: AppContainer) {
                                         contentDescription = stringResource(tab.labelRes)
                                     )
                                 },
-                                label = { Text(stringResource(tab.labelRes)) },
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -248,7 +273,10 @@ private fun AlarmakitMainShell(container: AppContainer) {
                         composable(ROUTE_ALARMS) {
                             AlarmsScreen(
                                 uiState = alarmState,
-                                canScheduleExactAlarms = canScheduleExact,
+                                reliabilityStatus = reliabilityStatus,
+                                onRefreshReliability = {
+                                    reliabilityStatus = ReliabilityHelper.inspect(context)
+                                },
                                 onCreateAlarm = {
                                     navController.navigate("$ROUTE_EDITOR_BASE/-1")
                                 },
@@ -263,38 +291,29 @@ private fun AlarmakitMainShell(container: AppContainer) {
                                 onQuickDemoAlarm = {
                                     alarmViewModel.simulateQuickDemo(context)
                                 },
+                                onActivateProfile = alarmViewModel::activateProfile,
+                                onAutoBoostVolumeChange = alarmViewModel::setAutoBoostAlarmVolume,
+                                onOpenNightstand = {
+                                    navController.navigate(ROUTE_NIGHTSTAND)
+                                },
                                 onOpenCalibration = { navigateToTab(ROUTE_CALIBRATION) },
                                 onOpenSoundLab = { navigateToTab(ROUTE_SOUND_LAB) }
                             )
                         }
 
-                        composable(ROUTE_CALIBRATION) {
-                            CalibrationScreen(
-                                uiState = calibrationState,
-                                onTestModeChange = calibrationViewModel::setTestMode,
-                                onTestVolumeChange = calibrationViewModel::setTestVolume,
-                                onStartTest = calibrationViewModel::startTest,
-                                onOpenClinicalAudiometry = calibrationViewModel::openClinicalAudiometry,
-                                onAnalyzeClinicalPhotos = { uris ->
-                                    calibrationViewModel.analyzeClinicalPhotos(context, uris)
-                                },
-                                onUpdateClinicalEarDb = calibrationViewModel::updateClinicalEarDb,
-                                onClinicalBoneChange = calibrationViewModel::setClinicalBoneConductionStrong,
-                                onClinicalProfileNameChange = calibrationViewModel::updateClinicalProfileName,
-                                onPreviewClinicalRecommended = calibrationViewModel::previewClinicalRecommended,
-                                onSaveClinicalProfile = {
-                                    calibrationViewModel.saveClinicalProfile()
-                                },
-                                onReturnToIntro = calibrationViewModel::returnToIntro,
-                                onToggleTone = calibrationViewModel::toggleCurrentTone,
-                                onStopTone = calibrationViewModel::stopTone,
-                                onRecordRating = calibrationViewModel::recordRating,
-                                onStepBack = calibrationViewModel::stepBack,
-                                onProfileNameChange = calibrationViewModel::updateProfileName,
-                                onPreviewRecommended = calibrationViewModel::previewRecommendedTone,
-                                onSaveProfile = {
-                                    calibrationViewModel.saveCalibratedProfile()
-                                }
+                        composable(ROUTE_TIMER) {
+                            TimerScreen(
+                                uiState = timerState,
+                                hasFlashHardware = hasFlashHardware,
+                                onSelectPreset = timerViewModel::selectPreset,
+                                onAdjustSeconds = timerViewModel::adjustSeconds,
+                                onAudioToggle = timerViewModel::setAudioEnabled,
+                                onVibrationToggle = timerViewModel::setVibrationEnabled,
+                                onScreenFlashToggle = timerViewModel::setScreenFlashEnabled,
+                                onCameraTorchToggle = timerViewModel::setCameraTorchEnabled,
+                                onStartOrPause = timerViewModel::startOrPause,
+                                onReset = timerViewModel::resetTimer,
+                                onTestAlert = { timerViewModel.testTimerAlert(context) }
                             )
                         }
 
@@ -312,6 +331,7 @@ private fun AlarmakitMainShell(container: AppContainer) {
                                 onHighPowerBoostChange = soundLabViewModel::setHighPowerBoost,
                                 onGradualRampChange = soundLabViewModel::setGradualRamp,
                                 onUseAlarmStreamChange = soundLabViewModel::setUseAlarmStream,
+                                onToggleABComparison = soundLabViewModel::toggleABComparison,
                                 onToggleSound = soundLabViewModel::toggleSoundPreview,
                                 onVibrationPatternChange = soundLabViewModel::setVibrationPattern,
                                 onVibrationIntervalChange = soundLabViewModel::setVibrationInterval,
@@ -319,13 +339,56 @@ private fun AlarmakitMainShell(container: AppContainer) {
                                 onScreenFlashChange = soundLabViewModel::setScreenFlashInSim,
                                 onCameraTorchChange = soundLabViewModel::setCameraTorchInSim,
                                 onEscalateAfter30sChange = soundLabViewModel::setEscalateAfter30sInSim,
+                                onDismissChallengeChange = soundLabViewModel::setDismissChallengeInSim,
                                 onLoadProfile = soundLabViewModel::loadProfileIntoLab,
+                                onActivateProfile = soundLabViewModel::activateProfile,
+                                onDeleteProfile = soundLabViewModel::deleteProfile,
                                 onCustomProfileNameChange = soundLabViewModel::setCustomProfileName,
                                 onSaveCustomProfile = soundLabViewModel::saveCurrentAsProfile,
                                 onSimulateFullAlarm = {
                                     soundLabViewModel.launchFullSimulation(context)
                                 },
                                 onStopAll = soundLabViewModel::stopAllPreviews
+                            )
+                        }
+
+                        composable(ROUTE_CALIBRATION) {
+                            CalibrationScreen(
+                                uiState = calibrationState,
+                                onTestModeChange = calibrationViewModel::setTestMode,
+                                onTestVolumeChange = calibrationViewModel::setTestVolume,
+                                onStartTest = calibrationViewModel::startTest,
+                                onOpenClinicalAudiometry = calibrationViewModel::openClinicalAudiometry,
+                                onAnalyzeClinicalPhotos = { uris ->
+                                    calibrationViewModel.analyzeClinicalPhotos(context, uris)
+                                },
+                                onUpdateClinicalEarDb = calibrationViewModel::updateClinicalEarDb,
+                                onClinicalBoneChange = calibrationViewModel::setClinicalBoneConductionStrong,
+                                onClinicalProfileNameChange = calibrationViewModel::updateClinicalProfileName,
+                                onPreviewClinicalRecommended = calibrationViewModel::previewClinicalRecommended,
+                                onPreviewStandardCompare = calibrationViewModel::previewStandardComparisonTone,
+                                onSaveClinicalProfile = {
+                                    calibrationViewModel.saveClinicalProfile()
+                                },
+                                onApplyHistoryRecord = calibrationViewModel::applyHistoryRecord,
+                                onDeleteHistoryRecord = calibrationViewModel::deleteHistoryRecord,
+                                onReturnToIntro = calibrationViewModel::returnToIntro,
+                                onToggleTone = calibrationViewModel::toggleCurrentTone,
+                                onStopTone = calibrationViewModel::stopTone,
+                                onRecordRating = calibrationViewModel::recordRating,
+                                onStepBack = calibrationViewModel::stepBack,
+                                onProfileNameChange = calibrationViewModel::updateProfileName,
+                                onPreviewRecommended = calibrationViewModel::previewRecommendedTone,
+                                onSaveProfile = {
+                                    calibrationViewModel.saveCalibratedProfile()
+                                }
+                            )
+                        }
+
+                        composable(ROUTE_NIGHTSTAND) {
+                            NightstandScreen(
+                                nextAlarm = alarmState.nextAlarm,
+                                onExit = { navController.popBackStack() }
                             )
                         }
 

@@ -4,8 +4,9 @@
 
     <!-- Navegación -->
     <string name="nav_alarms">Alarmas</string>
-    <string name="nav_calibration">Calibración</string>
-    <string name="nav_sound_lab">Laboratorio</string>
+    <string name="nav_timer">Timer</string>
+    <string name="nav_sound_lab">Estudio</string>
+    <string name="nav_calibration">Oído</string>
 
     <!-- Inicio / Alarmas -->
     <string name="home_subtitle">Despertar adaptado a tu audición</string>

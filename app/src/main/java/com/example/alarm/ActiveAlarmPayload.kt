@@ -3,6 +3,7 @@ package com.example.alarm
 import android.content.Intent
 import com.example.data.AlarmEntity
 import com.example.model.AlarmMelody
+import com.example.model.DismissChallengeType
 import com.example.model.MelodyTuningMode
 import com.example.model.PulseCadence
 import com.example.model.VibrationPattern
@@ -28,6 +29,10 @@ object AlarmExtras {
     const val ESCALATE_AFTER_30S = "extra_escalate_after_30s"
     const val HOLD_SECONDS = "extra_hold_seconds"
     const val SNOOZE_MINUTES = "extra_snooze_minutes"
+    const val DISMISS_CHALLENGE = "extra_dismiss_challenge"
+    const val WAKE_UP_CHECK_ENABLED = "extra_wake_up_check_enabled"
+    const val IS_WAKE_UP_CHECK = "extra_is_wake_up_check"
+    const val IS_TIMER = "extra_is_timer"
     const val IS_SNOOZE = "extra_is_snooze"
     const val IS_SIMULATION = "extra_is_simulation"
 }
@@ -52,6 +57,10 @@ data class ActiveAlarmPayload(
     val escalateAfter30s: Boolean = true,
     val holdToDismissSeconds: Int = 3,
     val snoozeMinutes: Int = 5,
+    val dismissChallengeName: String = DismissChallengeType.HOLD.name,
+    val wakeUpCheckEnabled: Boolean = false,
+    val isWakeUpCheck: Boolean = false,
+    val isTimer: Boolean = false,
     val isSnooze: Boolean = false,
     val isSimulation: Boolean = false
 ) {
@@ -60,6 +69,7 @@ data class ActiveAlarmPayload(
     val melody: AlarmMelody get() = AlarmMelody.fromName(melodyName)
     val tuningMode: MelodyTuningMode get() = MelodyTuningMode.fromName(tuningModeName)
     val vibrationPattern: VibrationPattern get() = VibrationPattern.fromName(vibrationPatternName)
+    val dismissChallenge: DismissChallengeType get() = DismissChallengeType.fromName(dismissChallengeName)
 
     fun writeToIntent(intent: Intent): Intent = intent.apply {
         putExtra(AlarmExtras.ALARM_ID, alarmId)
@@ -81,6 +91,10 @@ data class ActiveAlarmPayload(
         putExtra(AlarmExtras.ESCALATE_AFTER_30S, escalateAfter30s)
         putExtra(AlarmExtras.HOLD_SECONDS, holdToDismissSeconds)
         putExtra(AlarmExtras.SNOOZE_MINUTES, snoozeMinutes)
+        putExtra(AlarmExtras.DISMISS_CHALLENGE, dismissChallengeName)
+        putExtra(AlarmExtras.WAKE_UP_CHECK_ENABLED, wakeUpCheckEnabled)
+        putExtra(AlarmExtras.IS_WAKE_UP_CHECK, isWakeUpCheck)
+        putExtra(AlarmExtras.IS_TIMER, isTimer)
         putExtra(AlarmExtras.IS_SNOOZE, isSnooze)
         putExtra(AlarmExtras.IS_SIMULATION, isSimulation)
     }
@@ -107,6 +121,10 @@ data class ActiveAlarmPayload(
                 escalateAfter30s = alarm.escalateAfter30s,
                 holdToDismissSeconds = alarm.holdToDismissSeconds.coerceIn(2, 6),
                 snoozeMinutes = alarm.snoozeMinutes.coerceIn(1, 30),
+                dismissChallengeName = alarm.dismissChallengeName,
+                wakeUpCheckEnabled = alarm.wakeUpCheckEnabled,
+                isWakeUpCheck = false,
+                isTimer = false,
                 isSnooze = false,
                 isSimulation = isSimulation
             )
@@ -134,6 +152,10 @@ data class ActiveAlarmPayload(
                 escalateAfter30s = intent.getBooleanExtra(AlarmExtras.ESCALATE_AFTER_30S, true),
                 holdToDismissSeconds = intent.getIntExtra(AlarmExtras.HOLD_SECONDS, 3).coerceIn(2, 6),
                 snoozeMinutes = intent.getIntExtra(AlarmExtras.SNOOZE_MINUTES, 5).coerceIn(1, 30),
+                dismissChallengeName = intent.getStringExtra(AlarmExtras.DISMISS_CHALLENGE) ?: DismissChallengeType.HOLD.name,
+                wakeUpCheckEnabled = intent.getBooleanExtra(AlarmExtras.WAKE_UP_CHECK_ENABLED, false),
+                isWakeUpCheck = intent.getBooleanExtra(AlarmExtras.IS_WAKE_UP_CHECK, false),
+                isTimer = intent.getBooleanExtra(AlarmExtras.IS_TIMER, false),
                 isSnooze = intent.getBooleanExtra(AlarmExtras.IS_SNOOZE, false),
                 isSimulation = intent.getBooleanExtra(AlarmExtras.IS_SIMULATION, false)
             )

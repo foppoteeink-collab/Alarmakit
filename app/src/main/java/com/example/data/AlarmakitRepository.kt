@@ -1,6 +1,8 @@
 package com.example.data
 
 import com.example.alarm.AlarmScheduler
+import com.example.model.AlarmMelody
+import com.example.model.MelodyTuningMode
 import com.example.model.PulseCadence
 import com.example.model.WaveformType
 import kotlinx.coroutines.flow.Flow
@@ -9,6 +11,7 @@ class AlarmakitRepository(
     private val alarmDao: AlarmDao,
     private val profileDao: HearingProfileDao,
     private val calibrationDao: CalibrationDao,
+    private val audiometryHistoryDao: AudiometryHistoryDao,
     private val preferences: AlarmPreferences,
     private val scheduler: AlarmScheduler
 ) {
@@ -16,19 +19,20 @@ class AlarmakitRepository(
     val profiles: Flow<List<HearingProfileEntity>> = profileDao.observeAll()
     val activeProfile: Flow<HearingProfileEntity?> = profileDao.observeActive()
     val calibrationPoints: Flow<List<CalibrationPointEntity>> = calibrationDao.observeAll()
+    val audiometryHistory: Flow<List<AudiometryRecordEntity>> = audiometryHistoryDao.observeAll()
     val defaults: Flow<UserAlarmDefaults> = preferences.defaults
 
     suspend fun ensureAcousticPresets() {
         if (profileDao.count() == 0) {
             val firstId = profileDao.upsert(
                 HearingProfileEntity(
-                    name = "Zona 3000–3500 Hz · Pájaros",
+                    name = "Sin audífonos (Cama · 3250 Hz)",
                     frequencyHz = 3250,
                     secondaryFrequencyHz = 6000,
                     waveformName = WaveformType.HARMONIC_PULSE.name,
                     cadenceName = PulseCadence.RHYTHMIC.name,
-                    melodyName = com.example.model.AlarmMelody.MORNING_BIRDS.name,
-                    tuningModeName = com.example.model.MelodyTuningMode.STRICT_BAND.name,
+                    melodyName = AlarmMelody.MORNING_BIRDS.name,
+                    tuningModeName = MelodyTuningMode.STRICT_BAND.name,
                     highPowerBoost = true,
                     isActive = true,
                     isDeafOptimized = false
@@ -36,27 +40,13 @@ class AlarmakitRepository(
             )
             profileDao.upsert(
                 HearingProfileEntity(
-                    name = "Potencia Alta · Himno Alegría",
-                    frequencyHz = 2600,
-                    secondaryFrequencyHz = 6000,
+                    name = "Con audífonos (Suave · 2400 Hz)",
+                    frequencyHz = 2400,
+                    secondaryFrequencyHz = 4000,
                     waveformName = WaveformType.HARMONIC_PULSE.name,
                     cadenceName = PulseCadence.RHYTHMIC.name,
-                    melodyName = com.example.model.AlarmMelody.ODE_TO_JOY.name,
-                    tuningModeName = com.example.model.MelodyTuningMode.MUSICAL_CENTERED.name,
-                    highPowerBoost = true,
-                    isActive = false,
-                    isDeafOptimized = false
-                )
-            )
-            profileDao.upsert(
-                HearingProfileEntity(
-                    name = "Graves Resonantes",
-                    frequencyHz = 320,
-                    secondaryFrequencyHz = 560,
-                    waveformName = WaveformType.HARMONIC_PULSE.name,
-                    cadenceName = PulseCadence.RHYTHMIC.name,
-                    melodyName = com.example.model.AlarmMelody.CLASSIC_PULSE.name,
-                    tuningModeName = com.example.model.MelodyTuningMode.MUSICAL_CENTERED.name,
+                    melodyName = AlarmMelody.ODE_TO_JOY.name,
+                    tuningModeName = MelodyTuningMode.MUSICAL_CENTERED.name,
                     highPowerBoost = false,
                     isActive = false,
                     isDeafOptimized = false
@@ -64,13 +54,13 @@ class AlarmakitRepository(
             )
             profileDao.upsert(
                 HearingProfileEntity(
-                    name = "Modo Sordo (Táctil + Luz)",
+                    name = "Modo Sordo (Vibración + Luz)",
                     frequencyHz = 220,
                     secondaryFrequencyHz = 440,
                     waveformName = WaveformType.HARMONIC_PULSE.name,
                     cadenceName = PulseCadence.URGENT.name,
-                    melodyName = com.example.model.AlarmMelody.CLASSIC_PULSE.name,
-                    tuningModeName = com.example.model.MelodyTuningMode.MUSICAL_CENTERED.name,
+                    melodyName = AlarmMelody.CLASSIC_PULSE.name,
+                    tuningModeName = MelodyTuningMode.STRICT_BAND.name,
                     highPowerBoost = true,
                     isActive = false,
                     isDeafOptimized = true
@@ -120,27 +110,46 @@ class AlarmakitRepository(
         profileDao.setActiveProfile(profileId)
     }
 
-    suspend fun deleteProfile(profileId: Long) {
-        if (profileDao.count() <= 1) return
+    suspend fun deleteProfile(profileId: Long): Boolean {
+        if (profileDao.count() <= 1) return false
         val active = profileDao.getActive()
         profileDao.deleteById(profileId)
         if (active?.id == profileId) {
-            // Activate another remaining profile if available
+            profileDao.getFirstRemaining()?.let { fallback ->
+                profileDao.setActiveProfile(fallback.id)
+            }
         }
+        return true
     }
 
     suspend fun saveCalibrationResults(
         points: List<CalibrationPointEntity>,
-        recommendedProfile: HearingProfileEntity
+        recommendedProfile: HearingProfileEntity,
+        historyRecord: AudiometryRecordEntity? = null
     ): Long {
         calibrationDao.clearAll()
         calibrationDao.upsertAll(points)
         val id = profileDao.upsert(recommendedProfile.copy(isActive = true))
         profileDao.setActiveProfile(id)
+        if (historyRecord != null) {
+            audiometryHistoryDao.insert(historyRecord)
+        }
         return id
+    }
+
+    suspend fun deleteAudiometryRecord(id: Long) {
+        audiometryHistoryDao.deleteById(id)
     }
 
     suspend fun updateDefaults(holdSeconds: Int, snoozeMinutes: Int) {
         preferences.updateDefaults(holdSeconds, snoozeMinutes)
+    }
+
+    suspend fun setAutoBoostAlarmVolume(enabled: Boolean) {
+        preferences.setAutoBoostAlarmVolume(enabled)
+    }
+
+    suspend fun setDefaultWakeUpCheck(enabled: Boolean) {
+        preferences.setDefaultWakeUpCheck(enabled)
     }
 }

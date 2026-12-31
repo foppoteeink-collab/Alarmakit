@@ -16,7 +16,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val payload = ActiveAlarmPayload.fromIntent(intent)
         AlarmForegroundService.startAlarm(context, payload)
 
-        if (!payload.isSnooze && !payload.isSimulation && payload.alarmId > 0L) {
+        if (!payload.isSnooze && !payload.isSimulation && !payload.isWakeUpCheck && !payload.isTimer && payload.alarmId > 0L) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {
                 try {

@@ -23,6 +23,7 @@ class AppContainer(application: Application) {
         alarmDao = database.alarmDao(),
         profileDao = database.hearingProfileDao(),
         calibrationDao = database.calibrationDao(),
+        audiometryHistoryDao = database.audiometryHistoryDao(),
         preferences = preferences,
         scheduler = scheduler
     )

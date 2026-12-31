@@ -20,67 +20,68 @@ class SoundLabRobolectricTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun `navigate to sound lab and exercise frequency, melodies, tuning, sound, vibration, and profile controls`() {
+    fun `navigate across organized 4 tabs, docked studio controls, timer, nightstand, and hearing history`() {
         composeRule.waitForIdle()
 
-        // Navigate to Laboratorio tab
+        // 1. Verify Alarms home screen has compact reliability pill and nightstand shortcut
+        composeRule.onNodeWithTag("reliability_status_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("open_nightstand_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nightstand_clock_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("nightstand_exit_button").performClick()
+        composeRule.waitForIdle()
+
+        // 2. Navigate to Timer tab and verify presets + always-visible dock
+        composeRule.onNodeWithTag("nav_tab_timer").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("timer_readout_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("timer_preset_5").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("05:00").assertIsDisplayed()
+        composeRule.onNodeWithTag("timer_start_pause_button").assertIsDisplayed()
+
+        // 3. Navigate to Estudio (Sound Lab) and verify always-visible top monitor & bottom dock
         composeRule.onNodeWithTag("nav_tab_sound_lab").performClick()
         composeRule.waitForIdle()
-
-        // Verify Lab header and default 3250 Hz (3000-3500 Hz zone) are visible
-        composeRule.onNodeWithText("Laboratorio Hz y Vibración").assertIsDisplayed()
         composeRule.onNodeWithText("3250 Hz").assertIsDisplayed()
+        composeRule.onNodeWithTag("lab_toggle_sound_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("lab_toggle_vibration_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("lab_simulate_full_button").assertIsDisplayed()
 
-        // Switch tuning mode to STRICT_BAND at 3250 Hz and verify strict 3000-3500 Hz range badge
-        composeRule.onNodeWithTag("tuning_mode_STRICT_BAND").performScrollTo().performClick()
+        // Fine frequency stepper updates pinned header immediately
+        composeRule.onNodeWithTag("lab_freq_step_100").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("lab_effective_range_badge").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("3000 – 3500 Hz").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("3350 Hz").assertIsDisplayed()
 
-        // Select Morning Birds and Christmas Jingle Bells melodies
-        composeRule.onNodeWithTag("melody_option_MORNING_BIRDS").performScrollTo().performClick()
+        // Toggle A/B comparison and stop sound via docked button (no scrolling needed!)
+        composeRule.onNodeWithTag("lab_ab_compare_button").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("melody_option_JINGLE_BELLS").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        // Tap 1 kHz preset and verify readout updates to 1000 Hz
-        composeRule.onNodeWithTag("freq_preset_1000").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("1000 Hz").performScrollTo().assertIsDisplayed()
-
-        // Tap +50 fine stepper and verify readout updates to 1050 Hz
-        composeRule.onNodeWithTag("freq_step_50").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("1050 Hz").performScrollTo().assertIsDisplayed()
-
-        // Toggle live sound preview ON and OFF
-        composeRule.onNodeWithTag("lab_toggle_sound_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Detener sonido").performScrollTo().assertIsDisplayed()
-
+        composeRule.onNodeWithText("1000 Hz (Normal)").assertIsDisplayed()
         composeRule.onNodeWithTag("lab_toggle_sound_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Probar sonido en vivo").performScrollTo().assertIsDisplayed()
 
-        // Switch waveform to MODULATED_SWEEP and verify secondary slider appears
-        composeRule.onNodeWithTag("waveform_option_MODULATED_SWEEP").performScrollTo().performClick()
+        // Switch to Vibra y Luz sub-tab and toggle 30s escalation
+        composeRule.onNodeWithTag("lab_subtab_1").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("secondary_frequency_slider").performScrollTo().assertIsDisplayed()
-
-        // Toggle vibration preview ON and OFF
-        composeRule.onNodeWithTag("lab_toggle_vibration_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Detener vibración").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("lab_toggle_vibration_button").performClick()
+        composeRule.onNodeWithTag("lab_escalate_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Toggle 30-second auto-escalation switch
-        composeRule.onNodeWithTag("lab_escalate_30s_switch").performScrollTo().performClick()
+        // Switch to Perfiles sub-tab and save custom profile
+        composeRule.onNodeWithTag("lab_subtab_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lab_save_profile_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Save custom profile
-        composeRule.onNodeWithTag("save_lab_profile_button").performScrollTo().performClick()
+        // 4. Navigate to Oído tab and switch across Prueba, Audiometría IA, and Historial
+        composeRule.onNodeWithTag("nav_tab_calibration").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("start_calibration_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("calibration_subtab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clinical_save_profile_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("calibration_subtab_2").performClick()
         composeRule.waitForIdle()
     }
 }

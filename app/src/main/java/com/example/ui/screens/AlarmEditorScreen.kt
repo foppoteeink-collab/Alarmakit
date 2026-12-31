@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -77,6 +78,7 @@ import com.example.data.UserAlarmDefaults
 import com.example.engine.MelodyCatalog
 import com.example.model.AlarmMelody
 import com.example.model.DayMask
+import com.example.model.DismissChallengeType
 import com.example.model.MelodyTuningMode
 import com.example.model.PulseCadence
 import com.example.model.VibrationPattern
@@ -154,6 +156,12 @@ fun AlarmEditorScreen(
     var snoozeMinutes by remember(existingAlarm, defaults) {
         mutableIntStateOf(existingAlarm?.snoozeMinutes ?: defaults.snoozeMinutes)
     }
+    var dismissChallenge by remember(existingAlarm) {
+        mutableStateOf(existingAlarm?.dismissChallenge ?: DismissChallengeType.HOLD)
+    }
+    var wakeUpCheckEnabled by remember(existingAlarm, defaults) {
+        mutableStateOf(existingAlarm?.wakeUpCheckEnabled ?: defaults.defaultWakeUpCheck)
+    }
 
     Scaffold(
         topBar = {
@@ -223,7 +231,9 @@ fun AlarmEditorScreen(
                                 cameraTorchEnabled = cameraTorchEnabled,
                                 escalateAfter30s = escalateAfter30s,
                                 holdToDismissSeconds = holdSeconds,
-                                snoozeMinutes = snoozeMinutes
+                                snoozeMinutes = snoozeMinutes,
+                                dismissChallengeName = dismissChallenge.name,
+                                wakeUpCheckEnabled = wakeUpCheckEnabled
                             )
                             onSave(entity)
                         },
@@ -582,22 +592,45 @@ fun AlarmEditorScreen(
                     }
                 }
 
-                // Dismiss hold duration & Snooze duration
+                // Dismiss challenge, hold duration, 5-min wake-up check & Snooze duration
                 SectionCard(title = stringResource(R.string.editor_controls_title)) {
                     Text(
-                        text = stringResource(R.string.editor_hold_seconds),
+                        text = "Cómo apagar la alarma",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(2, 3, 4, 5).forEach { sec ->
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DismissChallengeType.entries.forEach { challenge ->
                             FilterChip(
-                                selected = holdSeconds == sec,
-                                onClick = { holdSeconds = sec },
-                                label = { Text("$sec segundos") },
-                                modifier = Modifier.testTag("hold_seconds_$sec")
+                                selected = dismissChallenge == challenge,
+                                onClick = { dismissChallenge = challenge },
+                                label = { Text(challenge.displayName) },
+                                modifier = Modifier.testTag("editor_challenge_${challenge.name}")
                             )
+                        }
+                    }
+
+                    if (dismissChallenge == DismissChallengeType.HOLD) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = stringResource(R.string.editor_hold_seconds),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2, 3, 4, 5).forEach { sec ->
+                                FilterChip(
+                                    selected = holdSeconds == sec,
+                                    onClick = { holdSeconds = sec },
+                                    label = { Text("$sec segundos") },
+                                    modifier = Modifier.testTag("hold_seconds_$sec")
+                                )
+                            }
                         }
                     }
 
@@ -618,6 +651,16 @@ fun AlarmEditorScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ToggleRow(
+                        icon = Icons.Rounded.VerifiedUser,
+                        title = "Verificación a los 5 minutos",
+                        subtitle = "Te pregunta \"¿Ya estás despierto?\" y vuelve a sonar si no confirmas",
+                        checked = wakeUpCheckEnabled,
+                        onCheckedChange = { wakeUpCheckEnabled = it },
+                        testTag = "editor_wake_up_check_switch"
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))

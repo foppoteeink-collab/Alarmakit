@@ -39,6 +39,9 @@ interface HearingProfileDao {
     @Query("SELECT * FROM hearing_profiles WHERE isActive = 1 LIMIT 1")
     suspend fun getActive(): HearingProfileEntity?
 
+    @Query("SELECT * FROM hearing_profiles ORDER BY createdAt DESC LIMIT 1")
+    suspend fun getFirstRemaining(): HearingProfileEntity?
+
     @Query("SELECT COUNT(*) FROM hearing_profiles")
     suspend fun count(): Int
 
@@ -71,4 +74,16 @@ interface CalibrationDao {
 
     @Query("DELETE FROM calibration_points")
     suspend fun clearAll()
+}
+
+@Dao
+interface AudiometryHistoryDao {
+    @Query("SELECT * FROM audiometry_history ORDER BY recordedAt DESC")
+    fun observeAll(): Flow<List<AudiometryRecordEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(record: AudiometryRecordEntity): Long
+
+    @Query("DELETE FROM audiometry_history WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

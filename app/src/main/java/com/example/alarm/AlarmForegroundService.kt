@@ -8,12 +8,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.data.AlarmPreferences
 import com.example.engine.HapticEngine
 import com.example.engine.ToneConfig
 import com.example.engine.ToneSynthesizer
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 object AlarmServiceRegistry {
     private val _activeAlarm = MutableStateFlow<ActiveAlarmPayload?>(null)
@@ -51,28 +54,40 @@ class AlarmForegroundService : Service() {
     private val toneSynthesizer = ToneSynthesizer()
     private lateinit var hapticEngine: HapticEngine
     private lateinit var torchController: TorchController
+    private lateinit var preferences: AlarmPreferences
     private var wakeLock: PowerManager.WakeLock? = null
     private var currentPayload: ActiveAlarmPayload? = null
     private var escalationJob: Job? = null
+    private var previousAlarmVolume: Int? = null
 
     override fun onCreate() {
         super.onCreate()
         hapticEngine = HapticEngine(this)
         torchController = TorchController(this)
+        preferences = AlarmPreferences(this)
         ensureNotificationChannel(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_ALARM -> {
+                val payload = currentPayload ?: AlarmServiceRegistry.activeAlarm.value
                 stopAllSensoryEngines()
+                if (payload != null &&
+                    payload.wakeUpCheckEnabled &&
+                    !payload.isWakeUpCheck &&
+                    !payload.isTimer &&
+                    !payload.isSimulation
+                ) {
+                    AlarmScheduler(this).scheduleWakeUpCheck(payload, delayMinutes = 5)
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE_ALARM -> {
                 val payload = currentPayload ?: AlarmServiceRegistry.activeAlarm.value
                 stopAllSensoryEngines()
-                if (payload != null && !payload.isSimulation) {
+                if (payload != null && !payload.isSimulation && !payload.isTimer) {
                     AlarmScheduler(this).scheduleSnooze(payload, payload.snoozeMinutes)
                 }
                 stopSelf()
@@ -106,6 +121,20 @@ class AlarmForegroundService : Service() {
 
         acquireWakeLock()
 
+        // Automatically raise STREAM_ALARM volume if enabled so a silenced phone never misses an alarm
+        if (!payload.isSimulation && payload.audioEnabled) {
+            serviceScope.launch {
+                val defaults = try {
+                    preferences.getSnapshot()
+                } catch (_: Throwable) {
+                    null
+                }
+                if (defaults?.autoBoostAlarmVolume != false) {
+                    ensureAlarmVolumeAudible()
+                }
+            }
+        }
+
         val initialToneConfig = ToneConfig(
             frequencyHz = payload.frequencyHz,
             secondaryFrequencyHz = payload.secondaryFrequencyHz,
@@ -114,7 +143,7 @@ class AlarmForegroundService : Service() {
             melody = payload.melody,
             tuningMode = payload.tuningMode,
             highPowerBoost = payload.highPowerBoost,
-            gradualRamp = payload.gradualRamp,
+            gradualRamp = if (payload.isWakeUpCheck) true else payload.gradualRamp,
             useAlarmStream = !payload.isSimulation,
             maxGain = if (payload.highPowerBoost) 0.98 else 0.92
         )
@@ -123,7 +152,7 @@ class AlarmForegroundService : Service() {
             toneSynthesizer.start(initialToneConfig)
         }
 
-        if (payload.vibrationEnabled) {
+        if (payload.vibrationEnabled || payload.isWakeUpCheck) {
             hapticEngine.startPattern(
                 pattern = payload.vibrationPattern,
                 intervalSeconds = payload.vibrationIntervalSeconds
@@ -135,7 +164,7 @@ class AlarmForegroundService : Service() {
         }
 
         // 30-second safety escalation: if not dismissed or snoozed in 30 s, escalate to SOS haptics + High-Power audio + visual flash
-        if (payload.escalateAfter30s) {
+        if (payload.escalateAfter30s || payload.isWakeUpCheck) {
             escalationJob = serviceScope.launch {
                 delay(30_000L)
                 AlarmServiceRegistry.setEscalated(true)
@@ -170,6 +199,31 @@ class AlarmForegroundService : Service() {
         }
     }
 
+    private fun ensureAlarmVolumeAudible() {
+        try {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+            val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
+            val targetVol = (maxVol * 0.88f).roundToInt().coerceIn(1, maxVol)
+            if (currentVol < targetVol) {
+                previousAlarmVolume = currentVol
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, targetVol, 0)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun restorePreviousAlarmVolume() {
+        val prev = previousAlarmVolume ?: return
+        previousAlarmVolume = null
+        try {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+            audioManager.setStreamVolume(AudioManager.STREAM_ALARM, prev.coerceIn(0, maxVol), 0)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun buildAlarmNotification(payload: ActiveAlarmPayload): Notification {
         val fullScreenIntent = Intent(this, AlarmRingActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -193,13 +247,18 @@ class AlarmForegroundService : Service() {
         )
 
         val summary = buildString {
-            if (payload.audioEnabled) append("${payload.melody.shortName} · ${payload.frequencyHz} Hz")
-            if (payload.audioEnabled && payload.vibrationEnabled) append(" · ")
-            if (payload.vibrationEnabled) append(payload.vibrationPattern.shortName)
-            if (payload.isSimulation) append(" · Prueba")
+            if (payload.isWakeUpCheck) {
+                append("Confirma que ya estás despierto")
+            } else {
+                if (payload.audioEnabled) append("${payload.melody.shortName} · ${payload.frequencyHz} Hz")
+                if (payload.audioEnabled && payload.vibrationEnabled) append(" · ")
+                if (payload.vibrationEnabled) append(payload.vibrationPattern.shortName)
+                if (payload.isSimulation) append(" · Prueba")
+                if (payload.isTimer) append(" · Temporizador")
+            }
         }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(payload.label)
             .setContentText(summary.ifBlank { getString(R.string.notification_alarm_ringing) })
@@ -210,12 +269,16 @@ class AlarmForegroundService : Service() {
             .setAutoCancel(false)
             .setContentIntent(fullScreenPendingIntent)
             .setFullScreenIntent(fullScreenPendingIntent, true)
-            .addAction(
+
+        if (!payload.isTimer && !payload.isWakeUpCheck) {
+            builder.addAction(
                 android.R.drawable.ic_media_pause,
                 "+${payload.snoozeMinutes} min",
                 snoozePendingIntent
             )
-            .build()
+        }
+
+        return builder.build()
     }
 
     private fun acquireWakeLock() {
@@ -238,6 +301,7 @@ class AlarmForegroundService : Service() {
         toneSynthesizer.stop()
         if (::hapticEngine.isInitialized) hapticEngine.stop()
         if (::torchController.isInitialized) torchController.stop()
+        restorePreviousAlarmVolume()
         try {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         } catch (_: Throwable) {

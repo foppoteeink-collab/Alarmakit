@@ -114,7 +114,24 @@ class AlarmListViewModel(
     fun activateProfile(profile: HearingProfileEntity) {
         viewModelScope.launch {
             repository.activateProfile(profile.id)
-            _message.value = "Perfil activo: ${profile.name} (${profile.frequencyHz} Hz)"
+            _message.value = "Perfil activo: ${profile.name}"
+        }
+    }
+
+    fun setAutoBoostAlarmVolume(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setAutoBoostAlarmVolume(enabled)
+            _message.value = if (enabled) {
+                "Volumen automático de alarma activado"
+            } else {
+                "Volumen automático desactivado"
+            }
+        }
+    }
+
+    fun setDefaultWakeUpCheck(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setDefaultWakeUpCheck(enabled)
         }
     }
 
@@ -130,13 +147,13 @@ class AlarmListViewModel(
             alarmId = -99L,
             label = "Prueba · ${profile?.name ?: "Alarmakit"}",
             frequencyHz = profile?.frequencyHz ?: 3250,
-            secondaryFrequencyHz = profile?.secondaryFrequencyHz ?: 3500,
+            secondaryFrequencyHz = profile?.secondaryFrequencyHz ?: 6000,
             waveformName = profile?.waveformName ?: "HARMONIC_PULSE",
             cadenceName = profile?.cadenceName ?: "RHYTHMIC",
             melodyName = profile?.melodyName ?: "MORNING_BIRDS",
             tuningModeName = profile?.tuningModeName ?: "STRICT_BAND",
             highPowerBoost = profile?.highPowerBoost ?: true,
-            audioEnabled = true,
+            audioEnabled = profile?.isDeafOptimized != true,
             gradualRamp = false,
             vibrationEnabled = true,
             vibrationPatternName = "HEARTBEAT",

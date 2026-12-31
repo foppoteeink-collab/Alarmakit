@@ -3,6 +3,7 @@ package com.example.data
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.model.AlarmMelody
+import com.example.model.DismissChallengeType
 import com.example.model.MelodyTuningMode
 import com.example.model.PulseCadence
 import com.example.model.VibrationPattern
@@ -34,7 +35,9 @@ data class AlarmEntity(
     val cameraTorchEnabled: Boolean = false,
     val escalateAfter30s: Boolean = true,
     val holdToDismissSeconds: Int = 3,
-    val snoozeMinutes: Int = 5
+    val snoozeMinutes: Int = 5,
+    val dismissChallengeName: String = DismissChallengeType.HOLD.name,
+    val wakeUpCheckEnabled: Boolean = false
 ) {
     val waveform: WaveformType
         get() = WaveformType.fromName(waveformName)
@@ -50,6 +53,9 @@ data class AlarmEntity(
 
     val vibrationPattern: VibrationPattern
         get() = VibrationPattern.fromName(vibrationPatternName)
+
+    val dismissChallenge: DismissChallengeType
+        get() = DismissChallengeType.fromName(dismissChallengeName)
 }
 
 @Entity(tableName = "hearing_profiles")
@@ -86,3 +92,25 @@ data class CalibrationPointEntity(
     val ratingScore: Int,
     val testedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "audiometry_history")
+data class AudiometryRecordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val sourceType: String,
+    val rightPtaDb: Int = -1,
+    val leftPtaDb: Int = -1,
+    val recommendedHz: Int = 3250,
+    val secondaryHz: Int = 6000,
+    val highPowerRecommended: Boolean = true,
+    val isDeafOptimized: Boolean = false,
+    val plainSummary: String = "",
+    val rightEarSerialized: String = "",
+    val leftEarSerialized: String = "",
+    val recordedAt: Long = System.currentTimeMillis()
+) {
+    fun bestPtaDb(): Int? {
+        val valid = listOf(rightPtaDb, leftPtaDb).filter { it >= 0 }
+        return valid.minOrNull()
+    }
+}

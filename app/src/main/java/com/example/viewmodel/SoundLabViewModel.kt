@@ -13,6 +13,7 @@ import com.example.engine.MelodyCatalog
 import com.example.engine.ToneConfig
 import com.example.engine.ToneSynthesizer
 import com.example.model.AlarmMelody
+import com.example.model.DismissChallengeType
 import com.example.model.MelodyTuningMode
 import com.example.model.PulseCadence
 import com.example.model.VibrationPattern
@@ -27,7 +28,7 @@ import kotlinx.coroutines.launch
 
 private data class SoundLabInternalState(
     val frequencyHz: Int = 3250,
-    val secondaryFrequencyHz: Int = 3500,
+    val secondaryFrequencyHz: Int = 6000,
     val waveform: WaveformType = WaveformType.HARMONIC_PULSE,
     val cadence: PulseCadence = PulseCadence.RHYTHMIC,
     val melody: AlarmMelody = AlarmMelody.ODE_TO_JOY,
@@ -36,19 +37,21 @@ private data class SoundLabInternalState(
     val gradualRamp: Boolean = false,
     val useAlarmStream: Boolean = false,
     val isPlayingSound: Boolean = false,
+    val isComparingStandardAudio: Boolean = false,
     val vibrationPattern: VibrationPattern = VibrationPattern.HEARTBEAT,
     val vibrationIntervalSeconds: Int = 2,
     val isTestingVibration: Boolean = false,
-    val screenFlashInSim: Boolean = false,
+    val screenFlashInSim: Boolean = true,
     val cameraTorchInSim: Boolean = false,
     val escalateAfter30sInSim: Boolean = true,
+    val dismissChallengeInSim: DismissChallengeType = DismissChallengeType.HOLD,
     val customProfileName: String = "",
     val feedbackMessage: String? = null
 )
 
 data class SoundLabUiState(
     val frequencyHz: Int = 3250,
-    val secondaryFrequencyHz: Int = 3500,
+    val secondaryFrequencyHz: Int = 6000,
     val waveform: WaveformType = WaveformType.HARMONIC_PULSE,
     val cadence: PulseCadence = PulseCadence.RHYTHMIC,
     val melody: AlarmMelody = AlarmMelody.ODE_TO_JOY,
@@ -59,13 +62,15 @@ data class SoundLabUiState(
     val gradualRamp: Boolean = false,
     val useAlarmStream: Boolean = false,
     val isPlayingSound: Boolean = false,
+    val isComparingStandardAudio: Boolean = false,
     val vibrationPattern: VibrationPattern = VibrationPattern.HEARTBEAT,
     val vibrationIntervalSeconds: Int = 2,
     val isTestingVibration: Boolean = false,
     val hasVibratorHardware: Boolean = true,
-    val screenFlashInSim: Boolean = false,
+    val screenFlashInSim: Boolean = true,
     val cameraTorchInSim: Boolean = false,
     val escalateAfter30sInSim: Boolean = true,
+    val dismissChallengeInSim: DismissChallengeType = DismissChallengeType.HOLD,
     val customProfileName: String = "",
     val profiles: List<HearingProfileEntity> = emptyList(),
     val feedbackMessage: String? = null
@@ -102,6 +107,7 @@ class SoundLabViewModel(
             gradualRamp = state.gradualRamp,
             useAlarmStream = state.useAlarmStream,
             isPlayingSound = state.isPlayingSound,
+            isComparingStandardAudio = state.isComparingStandardAudio,
             vibrationPattern = state.vibrationPattern,
             vibrationIntervalSeconds = state.vibrationIntervalSeconds,
             isTestingVibration = state.isTestingVibration,
@@ -109,6 +115,7 @@ class SoundLabViewModel(
             screenFlashInSim = state.screenFlashInSim,
             cameraTorchInSim = state.cameraTorchInSim,
             escalateAfter30sInSim = state.escalateAfter30sInSim,
+            dismissChallengeInSim = state.dismissChallengeInSim,
             customProfileName = state.customProfileName,
             profiles = profiles,
             feedbackMessage = state.feedbackMessage
@@ -121,7 +128,7 @@ class SoundLabViewModel(
 
     fun setFrequencyHz(hz: Int) {
         val clamped = hz.coerceIn(80, 8000)
-        internalState.update { it.copy(frequencyHz = clamped) }
+        internalState.update { it.copy(frequencyHz = clamped, isComparingStandardAudio = false) }
         syncLiveAudio()
     }
 
@@ -132,32 +139,32 @@ class SoundLabViewModel(
 
     fun setSecondaryFrequencyHz(hz: Int) {
         val clamped = hz.coerceIn(100, 8000)
-        internalState.update { it.copy(secondaryFrequencyHz = clamped) }
+        internalState.update { it.copy(secondaryFrequencyHz = clamped, isComparingStandardAudio = false) }
         syncLiveAudio()
     }
 
     fun setWaveform(waveform: WaveformType) {
-        internalState.update { it.copy(waveform = waveform) }
+        internalState.update { it.copy(waveform = waveform, isComparingStandardAudio = false) }
         syncLiveAudio()
     }
 
     fun setCadence(cadence: PulseCadence) {
-        internalState.update { it.copy(cadence = cadence) }
+        internalState.update { it.copy(cadence = cadence, isComparingStandardAudio = false) }
         syncLiveAudio()
     }
 
     fun setMelody(melody: AlarmMelody) {
-        internalState.update { it.copy(melody = melody) }
+        internalState.update { it.copy(melody = melody, isComparingStandardAudio = false) }
         syncLiveAudio()
     }
 
     fun setTuningMode(mode: MelodyTuningMode) {
-        internalState.update { it.copy(tuningMode = mode) }
+        internalState.update { it.copy(tuningMode = mode, isComparingStandardAudio = false) }
         syncLiveAudio()
     }
 
     fun setHighPowerBoost(enabled: Boolean) {
-        internalState.update { it.copy(highPowerBoost = enabled) }
+        internalState.update { it.copy(highPowerBoost = enabled, isComparingStandardAudio = false) }
         syncLiveAudio()
     }
 
@@ -172,6 +179,24 @@ class SoundLabViewModel(
         if (state.isPlayingSound) {
             synthesizer.start(buildToneConfig(state))
         }
+    }
+
+    fun toggleABComparison() {
+        val state = internalState.value
+        val nextStandard = !state.isComparingStandardAudio
+        internalState.update {
+            it.copy(
+                isComparingStandardAudio = nextStandard,
+                isPlayingSound = true,
+                feedbackMessage = if (nextStandard) {
+                    "Comparando: Alarma normal (1000 Hz estándar)"
+                } else {
+                    "Comparando: Tu perfil calibrado (${state.frequencyHz} Hz)"
+                }
+            )
+        }
+        val updated = internalState.value
+        synthesizer.start(buildToneConfig(updated))
     }
 
     fun setVibrationPattern(pattern: VibrationPattern) {
@@ -201,6 +226,10 @@ class SoundLabViewModel(
         internalState.update { it.copy(escalateAfter30sInSim = enabled) }
     }
 
+    fun setDismissChallengeInSim(challenge: DismissChallengeType) {
+        internalState.update { it.copy(dismissChallengeInSim = challenge) }
+    }
+
     fun setCustomProfileName(name: String) {
         internalState.update { it.copy(customProfileName = name) }
     }
@@ -215,18 +244,44 @@ class SoundLabViewModel(
                 melody = profile.melody,
                 tuningMode = profile.tuningMode,
                 highPowerBoost = profile.highPowerBoost,
-                screenFlashInSim = profile.isDeafOptimized,
+                screenFlashInSim = profile.isDeafOptimized || it.screenFlashInSim,
+                isComparingStandardAudio = false,
                 feedbackMessage = "Cargado: ${profile.name} (${profile.frequencyHz} Hz)"
             )
         }
         syncLiveAudio()
     }
 
+    fun activateProfile(profile: HearingProfileEntity) {
+        loadProfileIntoLab(profile)
+        viewModelScope.launch {
+            repository.activateProfile(profile.id)
+            internalState.update {
+                it.copy(feedbackMessage = "Perfil activo: ${profile.name}")
+            }
+        }
+    }
+
+    fun deleteProfile(profile: HearingProfileEntity) {
+        viewModelScope.launch {
+            val deleted = repository.deleteProfile(profile.id)
+            internalState.update {
+                it.copy(
+                    feedbackMessage = if (deleted) {
+                        "Perfil \"${profile.name}\" eliminado"
+                    } else {
+                        "Debes mantener al menos un perfil activo"
+                    }
+                )
+            }
+        }
+    }
+
     fun toggleSoundPreview() {
         val state = internalState.value
         if (state.isPlayingSound) {
             synthesizer.stop()
-            internalState.update { it.copy(isPlayingSound = false) }
+            internalState.update { it.copy(isPlayingSound = false, isComparingStandardAudio = false) }
         } else {
             synthesizer.start(buildToneConfig(state))
             internalState.update { it.copy(isPlayingSound = true) }
@@ -247,13 +302,19 @@ class SoundLabViewModel(
     fun stopAllPreviews() {
         synthesizer.stop()
         haptics.stop()
-        internalState.update { it.copy(isPlayingSound = false, isTestingVibration = false) }
+        internalState.update {
+            it.copy(
+                isPlayingSound = false,
+                isTestingVibration = false,
+                isComparingStandardAudio = false
+            )
+        }
     }
 
-    fun saveCurrentAsProfile() {
+    fun saveCurrentAsProfile(isDeafMode: Boolean = false) {
         val state = internalState.value
         val name = state.customProfileName.trim().ifBlank {
-            "${state.melody.shortName} · ${state.frequencyHz} Hz"
+            if (isDeafMode) "Modo Sordo · Táctil + Luz" else "${state.melody.shortName} · ${state.frequencyHz} Hz"
         }
         val entity = HearingProfileEntity(
             name = name,
@@ -265,7 +326,7 @@ class SoundLabViewModel(
             tuningModeName = state.tuningMode.name,
             highPowerBoost = state.highPowerBoost,
             isActive = true,
-            isDeafOptimized = false
+            isDeafOptimized = isDeafMode
         )
         viewModelScope.launch {
             repository.saveProfileAndActivate(entity)
@@ -301,6 +362,7 @@ class SoundLabViewModel(
             escalateAfter30s = state.escalateAfter30sInSim,
             holdToDismissSeconds = 3,
             snoozeMinutes = 5,
+            dismissChallengeName = state.dismissChallengeInSim.name,
             isSimulation = true
         )
         AlarmForegroundService.startSimulation(context, payload)
@@ -317,18 +379,34 @@ class SoundLabViewModel(
         }
     }
 
-    private fun buildToneConfig(state: SoundLabInternalState): ToneConfig = ToneConfig(
-        frequencyHz = state.frequencyHz,
-        secondaryFrequencyHz = state.secondaryFrequencyHz,
-        waveform = state.waveform,
-        cadence = state.cadence,
-        melody = state.melody,
-        tuningMode = state.tuningMode,
-        highPowerBoost = state.highPowerBoost,
-        gradualRamp = state.gradualRamp,
-        useAlarmStream = state.useAlarmStream,
-        maxGain = if (state.highPowerBoost) 0.96 else 0.88
-    )
+    private fun buildToneConfig(state: SoundLabInternalState): ToneConfig {
+        if (state.isComparingStandardAudio) {
+            return ToneConfig(
+                frequencyHz = 1000,
+                secondaryFrequencyHz = 1000,
+                waveform = WaveformType.PURE_SINE,
+                cadence = PulseCadence.RHYTHMIC,
+                melody = AlarmMelody.CLASSIC_PULSE,
+                tuningMode = MelodyTuningMode.MUSICAL_CENTERED,
+                highPowerBoost = false,
+                gradualRamp = false,
+                useAlarmStream = state.useAlarmStream,
+                maxGain = 0.65
+            )
+        }
+        return ToneConfig(
+            frequencyHz = state.frequencyHz,
+            secondaryFrequencyHz = state.secondaryFrequencyHz,
+            waveform = state.waveform,
+            cadence = state.cadence,
+            melody = state.melody,
+            tuningMode = state.tuningMode,
+            highPowerBoost = state.highPowerBoost,
+            gradualRamp = state.gradualRamp,
+            useAlarmStream = state.useAlarmStream,
+            maxGain = if (state.highPowerBoost) 0.96 else 0.88
+        )
+    }
 
     override fun onCleared() {
         stopAllPreviews()

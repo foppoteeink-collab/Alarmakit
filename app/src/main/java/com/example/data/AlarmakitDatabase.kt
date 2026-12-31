@@ -11,15 +11,17 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         AlarmEntity::class,
         HearingProfileEntity::class,
-        CalibrationPointEntity::class
+        CalibrationPointEntity::class,
+        AudiometryRecordEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AlarmakitDatabase : RoomDatabase() {
     abstract fun alarmDao(): AlarmDao
     abstract fun hearingProfileDao(): HearingProfileDao
     abstract fun calibrationDao(): CalibrationDao
+    abstract fun audiometryHistoryDao(): AudiometryHistoryDao
 
     companion object {
         @Volatile
@@ -42,6 +44,32 @@ abstract class AlarmakitDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alarms ADD COLUMN dismissChallengeName TEXT NOT NULL DEFAULT 'HOLD'")
+                db.execSQL("ALTER TABLE alarms ADD COLUMN wakeUpCheckEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `audiometry_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `rightPtaDb` INTEGER NOT NULL,
+                        `leftPtaDb` INTEGER NOT NULL,
+                        `recommendedHz` INTEGER NOT NULL,
+                        `secondaryHz` INTEGER NOT NULL,
+                        `highPowerRecommended` INTEGER NOT NULL,
+                        `isDeafOptimized` INTEGER NOT NULL,
+                        `plainSummary` TEXT NOT NULL,
+                        `rightEarSerialized` TEXT NOT NULL,
+                        `leftEarSerialized` TEXT NOT NULL,
+                        `recordedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AlarmakitDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -49,7 +77,7 @@ abstract class AlarmakitDatabase : RoomDatabase() {
                     AlarmakitDatabase::class.java,
                     "alarmakit.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
